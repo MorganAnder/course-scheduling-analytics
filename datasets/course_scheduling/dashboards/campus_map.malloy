@@ -1,0 +1,61 @@
+##! experimental.givens
+import "../givens.malloy"
+import { buildings, scheduling } from "../index.malloy"
+
+// The reference's coordinate pair identifies a physical map location. Match
+// incoming historical names to positions before filtering the scheduling rows.
+source: campus_selected_points is (
+    buildings -> {
+        where:
+            is_mapped_building,
+            building_name ~ $BUILDING or building_description ~ $BUILDING
+        group_by: map_x, map_y
+    }
+)
+
+// Materialize the scheduling-to-reference projection before the coordinate
+// join so both coordinate columns are available in its join condition.
+source: campus_map_meetings is (
+    scheduling -> {
+        where:
+            is_active,
+            academic_term ~ $ACADEMIC_TERM,
+            subject_description ~ $SUBJECT,
+            course_identifier ~ $COURSE
+        select:
+            section_id, course_identifier, building_description, location_name, location_category,
+            campus_map_x, campus_map_y, has_map_coordinates
+    }
+)
+
+source: campus_map_records is campus_map_meetings extend {
+    join_one: selected_point is campus_selected_points
+        on campus_map_x = selected_point.map_x and campus_map_y = selected_point.map_y
+
+    where: location_name ~ $BUILDING or building_description ~ $BUILDING
+        or unmapped_location ~ $BUILDING or selected_point.map_x is not null
+
+    dimension:
+        unmapped_location is pick coalesce(location_name, building_description, 'Unknown location')
+            when not has_map_coordinates else null
+        unmapped_category is pick location_category when not has_map_coordinates else null
+
+    measure:
+        active_sections is count(section_id)
+        active_unique_courses is count(course_identifier)
+}
+
+# artifact { title="Interactive Campus Map" }
+query: campus_map_activity is campus_map_records -> {
+    group_by:
+        map_x is pick campus_map_x when has_map_coordinates else null
+        map_y is pick campus_map_y when has_map_coordinates else null
+        unmapped_location, unmapped_category
+    aggregate: active_sections, active_unique_courses
+    order_by: active_sections desc, unmapped_location asc, map_x asc, map_y asc
+}
+
+query: campus_map_building_directory is buildings -> {
+    select: building_description, building_name, location_type, map_x, map_y
+    order_by: building_name asc, building_description asc
+}

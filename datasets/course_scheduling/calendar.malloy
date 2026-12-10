@@ -1,0 +1,29 @@
+##" Calendar reference model for historical course scheduling.
+##" Provides daily calendar records from 2016 through 2026.
+
+#(agent) Sunday is represented by 1 and Saturday by 7.
+#(agent) Monday through Friday are represented by 2 through 6.
+#(agent) Calendar dates do not exclude holidays or university closures.
+#" Daily calendar used to calculate scheduled meeting dates
+#" and academic term classroom availability.
+
+source: scheduling_calendar is duckdb.sql("""
+    SELECT CAST(calendar_date AS DATE) AS calendar_date
+    FROM generate_series(
+        DATE '2016-01-01',
+        DATE '2026-12-31',
+        INTERVAL '1 day'
+    ) AS dates(calendar_date)
+""") extend {
+
+    primary_key: calendar_date
+
+    public dimension:
+        #" Numeric weekday identifier: Sunday = 1, Saturday = 7.
+        calendar_weekday is day_of_week(calendar_date)
+
+        calendar_year is year(calendar_date)
+
+        calendar_month is month(calendar_date)
+
+}

@@ -1,0 +1,69 @@
+##" Academic term boundaries and classroom availability model.
+##" Calculates standard and full classroom availability
+##" using observed academic term date ranges.
+
+import 'scheduling.malloy'
+import 'calendar.malloy'
+
+#(agent) Term boundaries are derived from the earliest active section start date and latest active section end date.
+#(agent) Standard classroom availability is Monday through Friday, 8 AM to 9 PM.
+#(agent) Full classroom availability is 24 hours per day, seven days per week.
+#(agent) Availability includes holidays and university closures.
+#(agent) Academic term date ranges may overlap.
+#(agent) Calculate physical classroom utilization within individual academic terms.
+#(agent) Do not interpret summed multi-term availability as unique physical classroom availability.
+#" Academic term boundaries and calculated classroom availability.
+
+source: academic_terms is (
+    scheduling -> {
+        where:
+            is_active
+            and start_date is not null
+            and end_date is not null
+            and end_date >= start_date
+
+        group_by:
+            term_code
+            academic_year
+            academic_season
+            academic_term
+
+        aggregate:
+            term_start_date is min(start_date)
+            term_end_date is max(end_date)
+    }
+) extend {
+
+    primary_key: term_code
+    
+    join_many: term_calendar is scheduling_calendar
+        on term_calendar.calendar_date >= term_start_date::date
+        and term_calendar.calendar_date <= term_end_date::date
+
+    public measure:
+        #" Total calendar days within the observed academic term.
+        total_term_days is count(term_calendar.calendar_date)
+
+        #" Total Monday-Friday days within the observed academic term.
+        total_term_weekdays is count(term_calendar.calendar_date) {
+            where: term_calendar.calendar_weekday >= 2
+                and term_calendar.calendar_weekday <= 6
+        }
+
+        #" Total Saturday and Sunday days within the observed academic term.
+        total_term_weekend_days is count(term_calendar.calendar_date) {
+            where: term_calendar.calendar_weekday = 1
+                or term_calendar.calendar_weekday = 7
+        }
+
+        #" Standard available hours per classroom per academic term.
+        standard_available_hours is total_term_weekdays * 13
+
+        #" Full available hours per classroom per academic term.
+        full_available_hours is total_term_days * 24
+
+        #" Available classroom hours outside standard scheduling hours.
+        outside_standard_available_hours is
+            full_available_hours - standard_available_hours
+
+}

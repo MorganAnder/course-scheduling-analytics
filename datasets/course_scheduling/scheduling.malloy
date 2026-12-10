@@ -1,0 +1,366 @@
+##" Gonzaga University historical course scheduling model.
+##" Covers academic terms from Fall 2016 through Summer 2026.
+##" Supports course offerings, classroom assignments, section
+##" capacity, meeting patterns, and campus scheduling analysis.
+
+import 'buildings.malloy'
+
+#(agent) Each original record represents a scheduling record, not necessarily a unique section.
+#(agent) Use distinct section_id counts when counting course sections.
+#(agent) Multiple meeting records may belong to the same section.
+#(agent) Use active sections for operational scheduling analysis.
+#(agent) Retain cancelled and inactive sections for historical analysis.
+#(agent) Section capacity represents scheduled capacity, not actual enrollment.
+#(agent) Use section_capacity_summary for section-level capacity averages.
+#(agent) Use classroom_utilization for overlap-adjusted classroom utilization.
+#(agent) Instructor identifiers are unavailable.
+#(agent) Academic year represents calendar year in this model.
+#(agent) Original records retain repeated meetings, missing values, zero capacities, and all section statuses.
+#" Historical course scheduling records with campus building information.
+source: scheduling is duckdb.table('datasets/course_scheduling/data/scheduling_data.parquet') extend {
+
+    #" Matches historical building descriptions to campus building information.
+    join_one: building is buildings
+        on building_description = building.building_description
+
+
+    public dimension:
+        #" Calendar year associated with the academic term.
+        academic_year is calendar_year
+        #" Academic season: Fall, Spring, or Summer.
+        academic_season is season
+        #" Readable academic term.
+        academic_term is concat(season, ' ', calendar_year::string)
+
+        is_active is section_status = 'Active'
+        is_cancelled is section_status = 'Cancelled'
+        is_inactive is section_status = 'Inactive'
+
+        location_name is building.building_name
+        location_code is building.building_code
+        #" Location classification from the building reference model.
+        #" Unmatched building descriptions are classified as Unknown.
+        location_category is coalesce(building.location_type, 'Unknown')
+
+        is_on_campus is location_category = 'On Campus'
+        is_off_campus is location_category = 'Off Campus'
+        is_online is location_category = 'Online Synchronous'
+            or location_category = 'Online Asynchronous'
+
+        campus_map_x is building.map_x
+        campus_map_y is building.map_y
+        has_map_coordinates is campus_map_x is not null
+            and campus_map_y is not null
+
+        has_valid_meeting_time is begin_time_minutes is not null
+            and end_time_minutes is not null
+            and end_time_minutes > begin_time_minutes
+
+        meeting_duration_minutes is
+            end_time_minutes - begin_time_minutes
+
+        meeting_duration_hours is meeting_duration_minutes / 60.0
+
+        meeting_start_hour is floor(begin_time_minutes / 60.0)
+
+        has_valid_meeting_days is meeting_days_count is not null
+            and meeting_days_count > 0
+
+        #" Indicates whether a record contains valid meeting times and days.
+        has_valid_meeting_schedule is has_valid_meeting_time
+            and has_valid_meeting_days
+
+        weekly_meeting_minutes is
+            meeting_duration_minutes * meeting_days_count
+
+        #" Weekly scheduled meeting hours before reservation overlap adjustments.
+        weekly_meeting_hours is weekly_meeting_minutes / 60.0
+
+        is_weekend_course is meets_saturday or meets_sunday
+
+        #" Evening courses are defined as courses beginning at or after 5:00 PM.
+        is_evening_course is begin_time_minutes >= 1020
+
+        course_subject is subject_description
+
+        course_identifier is course
+
+        #" Unique section identifier across academic terms.
+        #" Multiple scheduling records may share this identifier.
+        section_identifier is section_id
+
+        has_positive_capacity is section_capacity > 0
+
+        has_zero_capacity is section_capacity = 0
+
+        capacity_category is
+            pick 'Unknown' when section_capacity is null
+            pick 'Zero Capacity' when section_capacity = 0
+            pick '1–15' when section_capacity <= 15
+            pick '16–30' when section_capacity <= 30
+            pick '31–50' when section_capacity <= 50
+            pick '51–100' when section_capacity <= 100
+            else '101+'
+
+        #" Standard scheduling begins at 8:00 AM.
+        standard_start_minutes is 480
+
+        #" Standard scheduling ends at 9:00 PM.
+        standard_end_minutes is 1260
+
+        #" Standard weekly availability: Monday-Friday, 13 hours per day.
+        standard_weekly_available_hours is 65
+
+        #" Full weekly classroom availability: 24 hours per day, seven days.
+        full_weekly_available_hours is 168
+
+        weekday_meeting_count is
+            (case when meets_monday then 1 else 0 end) +
+            (case when meets_tuesday then 1 else 0 end) +
+            (case when meets_wednesday then 1 else 0 end) +
+            (case when meets_thursday then 1 else 0 end) +
+            (case when meets_friday then 1 else 0 end)
+
+        standard_meeting_minutes is case
+            when not has_valid_meeting_schedule then 0
+            else greatest(
+                0,
+                least(end_time_minutes, standard_end_minutes)
+                - greatest(begin_time_minutes, standard_start_minutes)
+            )
+        end
+
+        standard_weekly_scheduled_hours is
+            standard_meeting_minutes * weekday_meeting_count / 60.0
+
+        outside_standard_weekly_hours is
+            weekly_meeting_hours - standard_weekly_scheduled_hours
+
+        room_meeting_identifier is concat(
+            term_code::string, '|',
+            building_room, '|',
+            start_date::string, '|',
+            end_date::string, '|',
+            begin_time_minutes::string, '|',
+            end_time_minutes::string, '|',
+            days_of_week
+        )
+
+    public measure:
+        #" Total original scheduling records, including repeated meeting records.
+        total_records is count()
+
+        #" Distinct course sections across all section statuses.
+        total_sections is count(section_id)
+
+        #" Distinct course identifiers across the selected records.
+        total_unique_courses is count(course)
+
+        #" Distinct sections containing active scheduling records.
+        active_sections is count(section_id) {
+            where: is_active
+        }
+
+        active_unique_courses is count(course) {
+            where: is_active
+        }
+
+        #" Distinct sections containing cancelled scheduling records.
+        cancelled_sections is count(section_id) {
+            where: is_cancelled
+        }
+
+        #" Distinct sections containing inactive scheduling records.
+        inactive_sections is count(section_id) {
+            where: is_inactive
+        }
+
+        sections_with_positive_capacity is count(section_id) {
+            where: has_positive_capacity
+        }
+
+        sections_with_zero_capacity is count(section_id) {
+            where: has_zero_capacity
+        }
+
+        minimum_section_capacity is min(section_capacity)
+
+        maximum_section_capacity is max(section_capacity)
+
+        #" Record-level average capacity, including zero capacities.
+        #" Use section_capacity_summary for section-level averages.
+        average_record_capacity is avg(section_capacity)
+
+        #" Record-level average capacity excluding zero capacities.
+        #" Multiple meeting records may influence this average.
+        average_positive_record_capacity is avg(section_capacity) {
+            where: has_positive_capacity
+        }
+
+        active_section_rate is
+            active_sections / nullif(total_sections, 0)
+
+        cancellation_rate is
+            cancelled_sections / nullif(total_sections, 0)
+
+        inactive_section_rate is
+            inactive_sections / nullif(total_sections, 0)
+
+        total_active_records is count() {
+            where: is_active
+        }
+
+        total_cancelled_records is count() {
+            where: is_cancelled
+        }
+
+        total_inactive_records is count() {
+            where: is_inactive
+        }
+
+        total_buildings is count(location_name)
+
+        active_campus_buildings is count(location_name) {
+            where: is_active and is_on_campus
+        }
+
+        active_off_campus_buildings is count(location_name) {
+            where: is_active and is_off_campus
+        }
+
+        #" Distinct observed on-campus rooms assigned to active sections.
+        #" Does not represent the complete physical classroom inventory.
+        active_campus_rooms is count(building_room) {
+            where: is_active
+                and is_on_campus
+                and building_room is not null
+        }
+
+        on_campus_sections is count(section_id) {
+            where: is_active and is_on_campus
+        }
+
+        off_campus_sections is count(section_id) {
+            where: is_active and is_off_campus
+        }
+
+        online_sections is count(section_id) {
+            where: is_active and is_online
+        }
+
+        #" Distinct active sections associated with mapped campus locations.
+        mapped_sections is count(section_id) {
+            where: is_active and has_map_coordinates
+        }
+
+        unknown_location_sections is count(section_id) {
+            where: is_active and location_category = 'Unknown'
+        }
+
+        scheduled_campus_sections is count(section_id) {
+            where: is_active and is_on_campus
+                and has_valid_meeting_schedule
+                and building_room is not null
+        }
+
+        #" Total weekly scheduled hours before reservation deduplication.
+        #" Not a measure of unique physical classroom occupancy.
+        total_weekly_scheduled_hours is sum(weekly_meeting_hours) {
+            where: is_active and has_valid_meeting_schedule
+        }
+
+        #" Weekly on-campus scheduled hours before overlap adjustments.
+        #" Use classroom_utilization for physical room reservation analysis.
+        campus_weekly_scheduled_hours is sum(weekly_meeting_hours) {
+            where: is_active
+                and is_on_campus
+                and has_valid_meeting_schedule
+                and building_room is not null
+        }
+
+        average_meeting_duration is avg(meeting_duration_minutes) {
+            where: is_active and has_valid_meeting_time
+        }
+
+        average_weekly_meeting_hours is avg(weekly_meeting_hours) {
+            where: is_active and has_valid_meeting_schedule
+        }
+
+        sections_missing_meeting_schedule is count(section_id) {
+            where: is_active and not has_valid_meeting_schedule
+        }
+
+        monday_scheduled_hours is sum(meeting_duration_hours) {
+            where: is_active and is_on_campus
+                and has_valid_meeting_schedule
+                and building_room is not null
+                and meets_monday
+        }
+
+        tuesday_scheduled_hours is sum(meeting_duration_hours) {
+            where: is_active and is_on_campus
+                and has_valid_meeting_schedule
+                and building_room is not null
+                and meets_tuesday
+        }
+
+        wednesday_scheduled_hours is sum(meeting_duration_hours) {
+            where: is_active and is_on_campus
+                and has_valid_meeting_schedule
+                and building_room is not null
+                and meets_wednesday
+        }
+
+        thursday_scheduled_hours is sum(meeting_duration_hours) {
+            where: is_active and is_on_campus
+                and has_valid_meeting_schedule
+                and building_room is not null
+                and meets_thursday
+        }
+
+        friday_scheduled_hours is sum(meeting_duration_hours) {
+            where: is_active and is_on_campus
+                and has_valid_meeting_schedule
+                and building_room is not null
+                and meets_friday
+        }
+
+        saturday_scheduled_hours is sum(meeting_duration_hours) {
+            where: is_active and is_on_campus
+                and has_valid_meeting_schedule
+                and building_room is not null
+                and meets_saturday
+        }
+
+        sunday_scheduled_hours is sum(meeting_duration_hours) {
+            where: is_active and is_on_campus
+                and has_valid_meeting_schedule
+                and building_room is not null
+                and meets_sunday
+        }
+
+                valid_campus_meeting_records is count() {
+            where: is_active and is_on_campus
+                and has_valid_meeting_schedule
+                and building_room is not null
+                and start_date is not null
+                and end_date is not null
+        }
+
+        unique_campus_meetings is count(room_meeting_identifier) {
+            where: is_active and is_on_campus
+                and has_valid_meeting_schedule
+                and building_room is not null
+                and start_date is not null
+                and end_date is not null
+        }
+
+        #" Difference between valid meeting records and distinct meeting patterns.
+        #" May include shared reservations or repeated scheduling records.
+        repeated_campus_meetings is
+            valid_campus_meeting_records - unique_campus_meetings
+
+        #" Proportion of valid campus meeting records representing repeated patterns.
+        repeated_campus_meeting_rate is
+            repeated_campus_meetings / nullif(valid_campus_meeting_records, 0)
+}

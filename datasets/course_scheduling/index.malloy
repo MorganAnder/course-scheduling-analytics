@@ -1,0 +1,36 @@
+##" Gonzaga University Course Scheduling Analytics.
+##" Public analytical entry point for historical course scheduling,
+##" classroom utilization, campus locations, scheduling consistency,
+##" and section-level capacity analysis.
+
+import { buildings } from 'buildings.malloy'
+
+import { scheduling } from 'scheduling.malloy'
+
+import { academic_terms } from 'academic_terms.malloy'
+
+import { classroom_utilization } from 'room_utilization.malloy'
+
+import {
+    course_scheduling_patterns,
+    course_room_consistency,
+    course_building_consistency,
+    course_time_consistency,
+    course_day_consistency,
+    course_schedule_consistency,
+    section_capacity_summary
+} from 'scheduling_patterns.malloy'
+
+export {
+    buildings,
+    scheduling,
+    academic_terms,
+    classroom_utilization,
+    course_scheduling_patterns,
+    course_room_consistency,
+    course_building_consistency,
+    course_time_consistency,
+    course_day_consistency,
+    course_schedule_consistency,
+    section_capacity_summary
+}

@@ -1,0 +1,423 @@
+##" Gonzaga University classroom utilization model.
+##" Calculates scheduled classroom reservation hours,
+##" adjusts overlapping reservations, and compares reserved
+##" hours against estimated academic term availability.
+
+import 'scheduling.malloy'
+import 'calendar.malloy'
+import 'academic_terms.malloy'
+
+#(agent) Include only active on-campus sections with valid meeting schedules and dates.
+#(agent) Scheduled meeting dates are derived from recurring weekday patterns.
+#(agent) Holidays and university closures are not excluded.
+#" Expands recurring course meeting patterns into individual calendar dates.
+
+source: campus_room_meetings is scheduling extend {
+
+    join_many: meeting_calendar is scheduling_calendar
+        on meeting_calendar.calendar_date >= start_date::date
+        and meeting_calendar.calendar_date <= end_date::date
+
+    where:
+        is_active
+        and is_on_campus
+        and has_valid_meeting_schedule
+        and building_room is not null
+        and start_date is not null
+        and end_date is not null
+        and end_date >= start_date
+        and is_scheduled_meeting_date
+
+    dimension:
+        meeting_start_date is start_date::date
+
+        meeting_end_date is end_date::date
+
+        meeting_room is building_room
+
+        meeting_start_minute is begin_time_minutes
+
+        meeting_end_minute is end_time_minutes
+
+        is_scheduled_meeting_date is
+            (meeting_calendar.calendar_weekday = 2 and meets_monday)
+            or (meeting_calendar.calendar_weekday = 3 and meets_tuesday)
+            or (meeting_calendar.calendar_weekday = 4 and meets_wednesday)
+            or (meeting_calendar.calendar_weekday = 5 and meets_thursday)
+            or (meeting_calendar.calendar_weekday = 6 and meets_friday)
+            or (meeting_calendar.calendar_weekday = 7 and meets_saturday)
+            or (meeting_calendar.calendar_weekday = 1 and meets_sunday)
+        
+        scheduled_meeting_date is meeting_calendar.calendar_date
+
+}
+
+#" Consolidates identical classroom reservations by academic term,
+#" meeting date, classroom, and beginning and ending times.
+#" Prevents shared reservations and duplicate records from inflating reserved hours.
+
+source: unique_room_reservations is (
+    campus_room_meetings -> {
+        group_by:
+            term_code
+            academic_year
+            academic_season
+            academic_term
+            scheduled_meeting_date
+            location_name
+            location_code
+            meeting_room
+            meeting_start_minute
+            meeting_end_minute
+
+        aggregate:
+            section_count is count(section_id)
+            reservation_records is count()
+    }
+) extend {
+
+    dimension:
+        reserved_minutes is meeting_end_minute
+            - meeting_start_minute
+
+        reserved_hours is reserved_minutes / 60.0
+
+        is_shared_reservation is section_count > 1
+
+        has_repeated_records is reservation_records > section_count
+
+    measure:
+        total_reservations is count()
+
+        total_reserved_minutes is sum(reserved_minutes)
+
+        total_reserved_hours is sum(reserved_hours)
+
+        shared_reservations is count() {
+            where: is_shared_reservation
+        }
+
+        repeated_record_reservations is count() {
+            where: has_repeated_records
+        }
+
+        shared_reservation_rate is
+            shared_reservations / nullif(total_reservations, 0)
+}
+
+#" Prepares distinct classroom reservation intervals for overlap analysis.
+
+query: reservation_intervals is unique_room_reservations -> {
+    group_by:
+        term_code
+        academic_year
+        academic_season
+        academic_term
+        scheduled_meeting_date
+        location_name
+        location_code
+        meeting_room
+        meeting_start_minute
+        meeting_end_minute
+        reserved_minutes
+
+    order_by:
+        scheduled_meeting_date asc
+        meeting_room asc
+        meeting_start_minute asc
+        meeting_end_minute asc
+}
+
+#(agent) Use adjusted reservation hours instead of unadjusted hours for classroom utilization.
+#(agent) Overlapping reservations must not count the same classroom minutes more than once within a term.
+#" Uses a running maximum of previous reservation ending times
+#" to identify and remove overlapping classroom reservation minutes.
+
+source: room_reservation_overlaps is duckdb.sql("""
+    SELECT
+        *,
+        MAX(meeting_end_minute) OVER (
+            PARTITION BY
+                term_code,
+                scheduled_meeting_date,
+                meeting_room
+            ORDER BY
+                meeting_start_minute,
+                meeting_end_minute
+            ROWS BETWEEN UNBOUNDED PRECEDING
+                AND 1 PRECEDING
+        ) AS previous_max_end_minute
+    FROM %{reservation_intervals}
+""") extend {
+
+    dimension:
+        adjusted_reserved_minutes is greatest(
+            0,
+            meeting_end_minute - greatest(
+                meeting_start_minute,
+                coalesce(previous_max_end_minute, meeting_start_minute)
+            )
+        )
+
+        overlapping_minutes is reserved_minutes
+            - adjusted_reserved_minutes
+
+        adjusted_reserved_hours is adjusted_reserved_minutes / 60.0
+
+        has_overlap is overlapping_minutes > 0
+
+                adjusted_start_minute is greatest(
+            meeting_start_minute,
+            coalesce(previous_max_end_minute, meeting_start_minute)
+        )
+
+        reservation_weekday is day_of_week(scheduled_meeting_date)
+
+        is_standard_weekday is
+            reservation_weekday >= 2
+            and reservation_weekday <= 6
+
+        standard_reserved_minutes is
+            greatest(
+                0,
+                least(meeting_end_minute, 1260)
+                - greatest(adjusted_start_minute, 480)
+            ) * (pick 1 when is_standard_weekday else 0)
+
+        outside_standard_reserved_minutes is
+            adjusted_reserved_minutes - standard_reserved_minutes
+
+        standard_reserved_hours is
+            standard_reserved_minutes / 60.0
+
+        outside_standard_reserved_hours is
+            outside_standard_reserved_minutes / 60.0
+
+    measure:
+        total_unadjusted_minutes is sum(reserved_minutes)
+
+        total_adjusted_minutes is sum(adjusted_reserved_minutes)
+
+        total_overlapping_minutes is sum(overlapping_minutes)
+
+        total_adjusted_hours is sum(adjusted_reserved_hours)
+
+        overlapping_reservations is count() {
+            where: has_overlap
+        }
+        total_standard_reserved_minutes is
+            sum(standard_reserved_minutes)
+
+        total_outside_standard_reserved_minutes is
+            sum(outside_standard_reserved_minutes)
+
+        total_standard_reserved_hours is
+            sum(standard_reserved_hours)
+
+        total_outside_standard_reserved_hours is
+            sum(outside_standard_reserved_hours)
+
+        standard_reservation_share is
+            total_standard_reserved_minutes
+            / nullif(total_adjusted_minutes, 0)
+
+        outside_standard_reservation_share is
+            total_outside_standard_reserved_minutes
+            / nullif(total_adjusted_minutes, 0)
+
+}
+
+#" Identifies observed classrooms with valid active reservations
+#" during each academic term.
+
+source: term_classrooms is (
+    campus_room_meetings -> {
+        group_by:
+            term_code
+            academic_year
+            academic_season
+            academic_term
+            location_name
+            location_code
+            meeting_room
+
+        aggregate:
+            scheduled_sections is count(section_id)
+    }
+) extend {
+
+    join_one: term_details is academic_terms
+        on term_code = term_details.term_code
+
+    dimension:
+        classroom_term_start is term_details.term_start_date
+
+        classroom_term_end is term_details.term_end_date
+
+        classroom_term_identifier is concat(
+            term_code::string,
+            '|',
+            meeting_room
+        )
+
+}
+
+#(agent) Classroom availability represents observed scheduled classrooms, not the complete classroom inventory.
+#(agent) Available hours are estimated using academic term date boundaries.
+#" Calculates standard, full, and outside-standard availability
+#" for each observed classroom and academic term.
+
+source: classroom_availability is (
+    term_classrooms -> {
+        group_by:
+            term_code
+            academic_year
+            academic_season
+            academic_term
+            location_name
+            location_code
+            meeting_room
+            classroom_term_identifier
+            classroom_term_start
+            classroom_term_end
+
+        aggregate:
+            available_standard_hours is
+                term_details.standard_available_hours
+
+            available_full_hours is
+                term_details.full_available_hours
+
+            available_outside_standard_hours is
+                term_details.outside_standard_available_hours
+    }
+) extend {
+
+    measure:
+        total_available_standard_hours is
+            sum(available_standard_hours)
+
+        total_available_full_hours is
+            sum(available_full_hours)
+
+        total_available_outside_standard_hours is
+            sum(available_outside_standard_hours)
+
+        total_classrooms is count(meeting_room)
+
+        total_classroom_terms is count(classroom_term_identifier)
+
+}
+
+#" Aggregates overlap-adjusted classroom reservation hours
+#" to one record per classroom and academic term.
+
+source: classroom_term_reservations is (
+    room_reservation_overlaps -> {
+        group_by:
+            term_code
+            academic_year
+            academic_season
+            academic_term
+            location_name
+            location_code
+            meeting_room
+
+        aggregate:
+            reserved_full_hours is
+                total_adjusted_hours
+
+            reserved_standard_hours is
+                total_standard_reserved_hours
+
+            reserved_outside_standard_hours is
+                total_outside_standard_reserved_hours
+
+            removed_overlap_minutes is
+                total_overlapping_minutes
+    }
+) extend {
+
+    dimension:
+        classroom_term_identifier is concat(
+            term_code::string,
+            '|',
+            meeting_room
+        )
+
+}
+
+#(agent) Calculate physical classroom utilization within individual academic terms.
+#(agent) Compare historical utilization by grouping results by academic term.
+#(agent) Academic term dates may overlap; pooled multi-term rates represent classroom-term utilization, not unique physical availability.
+#(agent) Standard scheduling hours are Monday-Friday, 8 AM to 9 PM.
+#(agent) Full classroom availability is 24 hours per day, seven days per week.
+#(agent) Utilization measures scheduled reservations, not actual classroom occupancy.
+#(agent) Aggregate utilization using total reserved hours divided by total available hours.
+#(agent) Do not calculate building or campus utilization using an unweighted average of classroom utilization rates.
+#" Primary analytical source for classroom, building,
+#" and campus-wide utilization within academic terms.
+source: classroom_utilization is classroom_availability extend {
+
+    #" Matches classroom availability to overlap-adjusted reservations.
+    join_one: reservations is classroom_term_reservations
+        on classroom_term_identifier =
+            reservations.classroom_term_identifier
+
+    public dimension:
+        #" Reserved classroom hours within standard scheduling hours.
+        classroom_reserved_standard_hours is
+            coalesce(reservations.reserved_standard_hours, 0)
+
+        #" Reserved classroom hours across full daily availability.
+        classroom_reserved_full_hours is
+            coalesce(reservations.reserved_full_hours, 0)
+
+        #" Reserved classroom hours outside standard scheduling hours.
+        classroom_reserved_outside_standard_hours is
+            coalesce(reservations.reserved_outside_standard_hours, 0)
+
+    public measure:
+        #" Total overlap-adjusted standard reserved hours.
+        total_reserved_standard_hours is
+            source.sum(classroom_reserved_standard_hours)
+
+        #" Total overlap-adjusted reserved hours.
+        total_reserved_full_hours is
+            source.sum(classroom_reserved_full_hours)
+
+        #" Total overlap-adjusted reserved hours outside standard scheduling.
+        total_reserved_outside_standard_hours is
+            source.sum(classroom_reserved_outside_standard_hours)
+
+        #" Proportion of standard available hours reserved.
+        standard_utilization_rate is
+            total_reserved_standard_hours
+            / nullif(total_available_standard_hours, 0)
+
+        #" Proportion of full 24-hour availability reserved.
+        full_utilization_rate is
+            total_reserved_full_hours
+            / nullif(total_available_full_hours, 0)
+
+        #" Proportion of outside-standard available hours reserved.
+        outside_standard_utilization_rate is
+            total_reserved_outside_standard_hours
+            / nullif(total_available_outside_standard_hours, 0)
+
+        #" Standard available hours without recorded course reservations.
+        unscheduled_standard_hours is
+            total_available_standard_hours
+            - total_reserved_standard_hours
+
+        #" Full available hours without recorded course reservations.
+        unscheduled_full_hours is
+            total_available_full_hours
+            - total_reserved_full_hours
+
+        #" Outside-standard available hours without recorded course reservations.
+        unscheduled_outside_standard_hours is
+            total_available_outside_standard_hours
+            - total_reserved_outside_standard_hours
+
+}

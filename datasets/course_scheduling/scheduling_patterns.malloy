@@ -1,0 +1,462 @@
+##" Gonzaga University historical course scheduling patterns.
+##" Analyzes recurring classroom assignments, building assignments,
+##" meeting times, weekday patterns, and section-level capacity.
+
+import 'scheduling.malloy'
+
+#(agent) Analyze active sections when identifying historical scheduling patterns.
+#(agent) Count distinct section identifiers rather than original scheduling records.
+#(agent) Historical scheduling frequency does not establish a mandatory classroom requirement.
+#(agent) Instructor identifiers are unavailable; consistency is measured at the course level.
+#(agent) Sections may have multiple classrooms, meeting times, or weekday patterns.
+#" Recurring classroom assignments, meeting times, and weekday patterns for active course sections.
+
+source: course_scheduling_patterns is scheduling extend {
+
+    where:
+        is_active
+
+    public dimension:
+        scheduling_room is building_room
+
+        scheduling_building is location_name
+
+        scheduling_start_time is begin_time_formatted
+
+        scheduling_end_time is end_time_formatted
+
+        scheduling_days is days_of_week
+
+        has_classroom_assignment is
+            is_on_campus
+            and building_room is not null
+
+        has_complete_scheduling_pattern is
+            has_classroom_assignment
+            and has_valid_meeting_schedule
+
+    public measure:
+        terms_offered is count(term_code)
+
+        years_offered is count(academic_year)
+
+        sections_offered is count(section_id)
+
+        distinct_classrooms is count(scheduling_room) {
+            where: has_classroom_assignment
+        }
+
+        distinct_buildings is count(scheduling_building) {
+            where: has_classroom_assignment
+        }
+
+        distinct_start_times is count(scheduling_start_time) {
+            where: has_valid_meeting_time
+        }
+
+        distinct_end_times is count(scheduling_end_time) {
+            where: has_valid_meeting_time
+        }
+
+        distinct_day_patterns is count(scheduling_days) {
+            where: has_valid_meeting_days
+        }
+
+        average_sections_per_term is
+            sections_offered / nullif(terms_offered, 0)
+
+}
+
+source: course_room_frequency is (
+    course_scheduling_patterns -> {
+        where: has_classroom_assignment
+
+        group_by:
+            course_identifier
+            course_subject
+            scheduling_building
+            scheduling_room
+
+        aggregate:
+            room_terms_offered is count(term_code)
+
+            room_sections_offered is count(section_id)
+    }
+) extend {
+
+    measure:
+        total_course_room_combinations is count()
+
+        maximum_room_terms is max(room_terms_offered)
+
+        maximum_room_sections is max(room_sections_offered)
+
+}
+
+source: course_classroom_totals is (
+    course_scheduling_patterns -> {
+        where: has_classroom_assignment
+
+        group_by:
+            course_identifier
+
+        aggregate:
+            total_classroom_sections is count(section_id)
+
+            total_classroom_terms is count(term_code)
+    }
+) extend {
+
+    primary_key: course_identifier
+
+}
+
+#" How often courses use the same classroom, measured across sections and academic terms.
+source: course_room_consistency is course_room_frequency extend {
+
+    join_one: course_totals is course_classroom_totals
+        on course_identifier = course_totals.course_identifier
+
+    dimension:
+        room_section_consistency_rate is
+            room_sections_offered
+            / nullif(course_totals.total_classroom_sections, 0)
+
+        room_term_consistency_rate is
+            room_terms_offered
+            / nullif(course_totals.total_classroom_terms, 0)
+
+}
+
+source: course_building_frequency is (
+    course_scheduling_patterns -> {
+        where: has_classroom_assignment
+
+        group_by:
+            course_identifier
+            course_subject
+            scheduling_building
+
+        aggregate:
+            building_terms_offered is count(term_code)
+
+            building_sections_offered is count(section_id)
+    }
+) extend {
+
+    measure:
+        total_course_building_combinations is count()
+
+        maximum_building_terms is max(building_terms_offered)
+
+        maximum_building_sections is max(building_sections_offered)
+
+}
+
+#" How often courses use the same building, measured across sections and academic terms.
+source: course_building_consistency is course_building_frequency extend {
+
+    join_one: course_totals is course_classroom_totals
+        on course_identifier = course_totals.course_identifier
+
+    dimension:
+        building_section_consistency_rate is
+            building_sections_offered
+            / nullif(course_totals.total_classroom_sections, 0)
+
+        building_term_consistency_rate is
+            building_terms_offered
+            / nullif(course_totals.total_classroom_terms, 0)
+
+}
+
+source: course_time_frequency is (
+    course_scheduling_patterns -> {
+        where: has_valid_meeting_time
+
+        group_by:
+            course_identifier
+            course_subject
+            scheduling_start_time
+            scheduling_end_time
+
+        aggregate:
+            time_terms_offered is count(term_code)
+
+            time_sections_offered is count(section_id)
+    }
+)
+
+source: course_time_totals is (
+    course_scheduling_patterns -> {
+        where: has_valid_meeting_time
+
+        group_by:
+            course_identifier
+
+        aggregate:
+            total_timed_sections is count(section_id)
+
+            total_timed_terms is count(term_code)
+    }
+) extend {
+
+    primary_key: course_identifier
+
+}
+
+#" How often courses share the same meeting start and end times across sections and academic terms.
+source: course_time_consistency is course_time_frequency extend {
+
+    join_one: time_totals is course_time_totals
+        on course_identifier = time_totals.course_identifier
+
+    dimension:
+        time_section_consistency_rate is
+            time_sections_offered
+            / nullif(time_totals.total_timed_sections, 0)
+
+        time_term_consistency_rate is
+            time_terms_offered
+            / nullif(time_totals.total_timed_terms, 0)
+
+}
+
+source: course_day_frequency is (
+    course_scheduling_patterns -> {
+        where: has_valid_meeting_days
+
+        group_by:
+            course_identifier
+            course_subject
+            scheduling_days
+
+        aggregate:
+            day_terms_offered is count(term_code)
+
+            day_sections_offered is count(section_id)
+    }
+)
+
+source: course_day_totals is (
+    course_scheduling_patterns -> {
+        where: has_valid_meeting_days
+
+        group_by:
+            course_identifier
+
+        aggregate:
+            total_day_sections is count(section_id)
+
+            total_day_terms is count(term_code)
+    }
+) extend {
+
+    primary_key: course_identifier
+
+}
+
+#" How often courses follow the same meeting-day pattern across sections and academic terms.
+source: course_day_consistency is course_day_frequency extend {
+
+    join_one: day_totals is course_day_totals
+        on course_identifier = day_totals.course_identifier
+
+    dimension:
+        day_section_consistency_rate is
+            day_sections_offered
+            / nullif(day_totals.total_day_sections, 0)
+
+        day_term_consistency_rate is
+            day_terms_offered
+            / nullif(day_totals.total_day_terms, 0)
+
+}
+
+source: course_schedule_frequency is (
+    course_scheduling_patterns -> {
+        where: has_valid_meeting_schedule
+
+        group_by:
+            course_identifier
+            course_subject
+            scheduling_days
+            scheduling_start_time
+            scheduling_end_time
+
+        aggregate:
+            schedule_terms_offered is count(term_code)
+
+            schedule_sections_offered is count(section_id)
+    }
+)
+
+source: course_schedule_totals is (
+    course_scheduling_patterns -> {
+        where: has_valid_meeting_schedule
+
+        group_by:
+            course_identifier
+
+        aggregate:
+            total_scheduled_sections is count(section_id)
+
+            total_scheduled_terms is count(term_code)
+    }
+) extend {
+
+    primary_key: course_identifier
+
+}
+
+#" How often courses share the same combination of meeting days, start times, and end times across sections and academic terms.
+source: course_schedule_consistency is course_schedule_frequency extend {
+
+    join_one: schedule_totals is course_schedule_totals
+        on course_identifier = schedule_totals.course_identifier
+
+    dimension:
+        schedule_section_consistency_rate is
+            schedule_sections_offered
+            / nullif(schedule_totals.total_scheduled_sections, 0)
+
+        schedule_term_consistency_rate is
+            schedule_terms_offered
+            / nullif(schedule_totals.total_scheduled_terms, 0)
+
+}
+
+#(agent) This source contains one record per distinct section.
+#(agent) Use this source instead of record-level capacity averages.
+#(agent) Include zero-capacity sections by default.
+#(agent) Allow users to exclude zero-capacity sections from capacity analysis.
+#(agent) Exclude missing, conflicting, and negative capacities from capacity averages.
+#(agent) Exclude sections with conflicting statuses from active capacity calculations.
+#(agent) Scheduled capacity does not represent actual student enrollment.
+#(agent) Scheduled capacity does not represent physical classroom seating capacity.
+#(agent) Known capacity conflicts exist for UNIV-140 in Fall 2021 and Fall 2022.
+#(agent) The Fall 2022 UNIV-140 section also contains conflicting section statuses.
+#" Section-level capacity analysis with duplicate weighting removed
+#" and explicit data-quality classifications.
+
+source: section_capacity_summary is (
+    scheduling -> {
+
+        group_by:
+            section_id
+
+        aggregate:
+            section_term_code is min(term_code)
+            section_year is min(academic_year)
+            section_season is min(academic_season)
+            section_term is min(academic_term)
+            section_subject is min(course_subject)
+            section_course is min(course_identifier)
+            resolved_section_status is min(section_status)
+
+            section_record_count is count()
+
+            distinct_section_statuses is count(section_status)
+
+            distinct_capacity_values is count(section_capacity)
+
+            minimum_capacity is min(section_capacity)
+
+            maximum_capacity is max(section_capacity)
+    }
+) extend {
+
+    primary_key: section_id
+
+    dimension:
+        has_capacity_conflict is
+            distinct_capacity_values > 1
+
+        has_status_conflict is
+            distinct_section_statuses > 1
+
+        resolved_capacity is
+            pick minimum_capacity
+                when distinct_capacity_values = 1
+            else null
+
+        capacity_classification is
+            pick 'Conflicting' when has_capacity_conflict
+            pick 'Missing' when resolved_capacity is null
+            pick 'Zero' when resolved_capacity = 0
+            pick 'Positive' when resolved_capacity > 0
+            else 'Invalid'
+
+        is_active_section is
+            resolved_section_status = 'Active'
+            and not has_status_conflict
+
+    measure:
+        total_distinct_sections is count()
+
+        total_active_sections is count() {
+            where: is_active_section
+        }
+
+        capacity_conflict_sections is count() {
+            where: has_capacity_conflict
+        }
+
+        status_conflict_sections is count() {
+            where: has_status_conflict
+        }
+
+        active_zero_capacity_sections is count() {
+            where: is_active_section
+                and capacity_classification = 'Zero'
+        }
+
+        active_positive_capacity_sections is count() {
+            where: is_active_section
+                and capacity_classification = 'Positive'
+        }
+
+        active_missing_capacity_sections is count() {
+            where: is_active_section
+                and capacity_classification = 'Missing'
+        }
+
+        active_valid_capacity_sections is count() {
+            where: is_active_section
+                and resolved_capacity >= 0
+        }
+
+        #" Total scheduled capacity across valid active sections.
+        total_active_section_capacity is sum(resolved_capacity) {
+            where: is_active_section
+                and resolved_capacity >= 0
+        }
+
+        #" Average capacity per active section, including zero capacities.
+        average_active_section_capacity is avg(resolved_capacity) {
+            where: is_active_section
+                and resolved_capacity >= 0
+        }
+
+        #" Average capacity per active section, excluding zero capacities.
+        average_positive_section_capacity is avg(resolved_capacity) {
+            where: is_active_section
+                and resolved_capacity > 0
+        }
+
+        minimum_active_section_capacity is min(resolved_capacity) {
+            where: is_active_section
+                and resolved_capacity >= 0
+        }
+
+        maximum_active_section_capacity is max(resolved_capacity) {
+            where: is_active_section
+                and resolved_capacity >= 0
+        }
+
+        #" Proportion of valid active section capacities equal to zero.
+        zero_capacity_section_rate is
+            active_zero_capacity_sections
+            / nullif(active_valid_capacity_sections, 0)
+
+}

@@ -1,0 +1,41 @@
+##" Gonzaga University campus building reference model.
+##" Supports historical scheduling analysis and campus map visualization.
+
+#(agent) Use building_description as the join key.
+#(agent) Building codes are not necessarily unique.
+#(agent) Missing map coordinates do not imply an off-campus location.
+#(agent) Map coordinates are normalized image positions, not geographic coordinates.
+
+#" Historical building descriptions, location classifications,
+#" and normalized campus map coordinates.
+source: buildings is duckdb.table('datasets/course_scheduling/data/building_reference.parquet') extend {
+
+    primary_key: building_description
+
+    public dimension:
+        #" Indicates whether the building has campus map coordinates.
+        is_mapped_building is
+            map_x is not null
+            and map_y is not null
+
+    internal dimension:
+        #" Internal identifier for a mapped position.
+        map_position_identifier is concat(
+            map_x::string, '|', map_y::string
+        )
+
+    public measure:
+        #" Number of distinct historical building descriptions.
+        total_building_descriptions is count(building_description)
+
+        #" Number of building descriptions with campus map coordinates.
+        mapped_building_descriptions is count(building_description) {
+            where: is_mapped_building
+        }
+
+        #" Number of distinct mapped building codes.
+        unique_mapped_buildings is count(building_code) {
+            where: is_mapped_building
+        }
+
+}

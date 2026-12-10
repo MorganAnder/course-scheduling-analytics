@@ -1,0 +1,62 @@
+##! experimental.givens
+##" Course scheduling, Fall 2016 – Summer 2026.
+
+import "../givens.malloy"
+import "../index.malloy"
+
+#" Resolved active section capacity. The zero-capacity filter applies only to this query.
+# artifact { title="Course Scheduling Analytics" } dashboard { columns=6 }
+query: home_capacity_kpis is section_capacity_summary -> {
+    where:
+        section_year::string ~ $CALENDAR_YEAR,
+        section_season ~ $ACADEMIC_SEASON,
+        $INCLUDE_ZERO_CAPACITY or resolved_capacity is null or resolved_capacity != 0
+    # colspan=2
+    aggregate:
+        average_section_capacity is average_active_section_capacity
+}
+
+#" Distinct section, course, and campus classroom counts, plus the section cancellation rate.
+query: home_scheduling_kpis is scheduling -> {
+    where:
+        calendar_year::string ~ $CALENDAR_YEAR,
+        academic_season ~ $ACADEMIC_SEASON
+    aggregate:
+        active_sections
+        unique_courses is active_unique_courses
+        campus_classrooms is active_campus_rooms
+        cancellation_rate
+}
+
+#" Active section and course offerings for each selected academic term.
+query: home_offerings_by_term is scheduling -> {
+    where:
+        calendar_year::string ~ $CALENDAR_YEAR,
+        academic_season ~ $ACADEMIC_SEASON
+    group_by: academic_term, term_code
+    aggregate: active_sections, active_unique_courses
+    order_by: term_code asc
+}
+
+#" Standard classroom reservation utilization calculated independently for each selected Fall or Spring term.
+query: home_utilization_by_term is classroom_utilization -> {
+    where:
+        academic_year::string ~ $CALENDAR_YEAR,
+        academic_season ~ $ACADEMIC_SEASON,
+        (academic_season = 'Fall' or academic_season = 'Spring')
+    group_by: academic_term, term_code
+    aggregate: standard_utilization_rate, total_reserved_standard_hours, total_available_standard_hours
+    order_by: term_code asc
+}
+
+#" Top ten active courses by distinct terms offered across the full historical window.
+query: home_recurring_courses is scheduling -> {
+    where:
+        is_active,
+        course_identifier is not null,
+        term_code is not null
+    group_by: course_identifier
+    aggregate: terms_offered is count(term_code)
+    order_by: terms_offered desc, course_identifier asc
+    limit: 10
+}

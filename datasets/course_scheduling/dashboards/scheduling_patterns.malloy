@@ -1,0 +1,356 @@
+##! experimental.givens
+## artifact { title="Scheduling Patterns" tiles=["patterns_kpis", "patterns_rooms_ranked"] }
+import "../givens.malloy"
+import {
+    course_scheduling_patterns, course_room_consistency, course_building_consistency,
+    course_day_consistency, course_time_consistency, course_schedule_consistency, scheduling
+} from "../index.malloy"
+
+given:
+    # label="Section-Based Consistency"
+    PATTERNS_BY_SECTION :: boolean is false
+    COMBINED_PAGE :: number is 0
+    COMBINED_SORT :: string is 'selected_rate'
+    COMBINED_ASC :: boolean is false
+    HISTORY_PAGE :: number is 0
+    HISTORY_SORT :: string is 'term'
+    HISTORY_ASC :: boolean is false
+    HISTORY_SEARCH :: filter<string> is f''
+    PATTERNS_EXACT_COURSE :: boolean is false
+    VARIABLE_PAGE :: number is 0
+    PERFECT_PAGE :: number is 0
+    PERFECT_SORT :: string is 'course'
+    PERFECT_ASC :: boolean is true
+    PERFECT_SEARCH :: filter<string> is f''
+
+source: patterns_offerings is course_scheduling_patterns extend {
+    where:
+        course_identifier ~ $COURSE,
+        course_subject ~ $SUBJECT
+
+    view: by_course is {
+        where: course_identifier is not null
+        group_by: course is course_identifier
+        aggregate: subject is min(course_subject), terms_offered, active_sections
+    }
+}
+
+query: patterns_kpis is patterns_offerings -> {
+    aggregate: active_unique_courses, active_sections, terms_offered, average_sections_per_term
+}
+
+query: patterns_all_terms_courses is patterns_offerings -> by_course + {
+    having: terms_offered = 30
+    order_by: course asc
+}
+
+query: patterns_offering_frequency is patterns_offerings -> by_course + {
+    having: terms_offered < 30
+    order_by: terms_offered desc, course asc
+    limit: 15
+}
+
+source: patterns_rooms is course_room_consistency extend {
+    where:
+        course_identifier ~ $COURSE,
+        course_subject ~ $SUBJECT
+    dimension:
+        eligible_terms is course_totals.total_classroom_terms
+        eligible_sections is course_totals.total_classroom_sections
+        matching_terms is room_terms_offered
+        matching_sections is room_sections_offered
+        term_rate is room_term_consistency_rate
+        section_rate is room_section_consistency_rate
+        selected_rate is pick section_rate when $PATTERNS_BY_SECTION else term_rate
+        selected_matches is pick matching_sections when $PATTERNS_BY_SECTION else matching_terms
+
+    view: by_consistency is {
+        select:
+            course is course_identifier, classroom is scheduling_room, building is scheduling_building
+            eligible_terms, eligible_sections, matching_terms, matching_sections,
+            term_rate, section_rate, selected_rate, selected_matches
+        order_by: selected_rate desc, selected_matches desc, course asc, classroom asc, building asc
+    }
+}
+
+query: patterns_rooms_course is patterns_rooms -> by_consistency
+query: patterns_rooms_ranked is patterns_rooms -> by_consistency + {
+    where: eligible_terms >= 5
+    order_by: selected_rate desc, selected_matches desc, course asc, classroom asc, building asc
+    limit: 15
+}
+
+source: patterns_buildings is course_building_consistency extend {
+    where:
+        course_identifier ~ $COURSE,
+        course_subject ~ $SUBJECT
+    dimension:
+        eligible_terms is course_totals.total_classroom_terms
+        eligible_sections is course_totals.total_classroom_sections
+        matching_terms is building_terms_offered
+        matching_sections is building_sections_offered
+        term_rate is building_term_consistency_rate
+        section_rate is building_section_consistency_rate
+        selected_rate is pick section_rate when $PATTERNS_BY_SECTION else term_rate
+        selected_matches is pick matching_sections when $PATTERNS_BY_SECTION else matching_terms
+
+    view: by_consistency is {
+        select:
+            course is course_identifier, building is scheduling_building
+            eligible_terms, eligible_sections, matching_terms, matching_sections,
+            term_rate, section_rate, selected_rate, selected_matches
+        order_by: selected_rate desc, selected_matches desc, course asc, building asc
+    }
+}
+
+query: patterns_buildings_course is patterns_buildings -> by_consistency
+query: patterns_buildings_ranked is patterns_buildings -> by_consistency + {
+    where: eligible_terms >= 5
+    order_by: selected_rate desc, selected_matches desc, course asc, building asc
+    limit: 15
+}
+
+source: patterns_days is course_day_consistency extend {
+    where:
+        course_identifier ~ $COURSE,
+        course_subject ~ $SUBJECT,
+        $PATTERNS_EXACT_COURSE or eligible_terms >= 5
+    dimension:
+        eligible_terms is day_totals.total_day_terms
+        eligible_sections is day_totals.total_day_sections
+        selected_eligible is pick eligible_sections when $PATTERNS_BY_SECTION else eligible_terms
+        selected_matches is pick day_sections_offered when $PATTERNS_BY_SECTION else day_terms_offered
+        selected_rate is pick day_section_consistency_rate when $PATTERNS_BY_SECTION else day_term_consistency_rate
+        is_perfect is selected_matches = selected_eligible
+        search_text is lower(concat(course_identifier, ' ', scheduling_days))
+        sort_text is
+            pick course_identifier when $PERFECT_SORT = 'course'
+            pick scheduling_days when $PERFECT_SORT = 'meeting_days'
+            else null
+        sort_number is
+            pick selected_matches when $PERFECT_SORT = 'selected_matches'
+            pick selected_eligible when $PERFECT_SORT = 'selected_eligible'
+            pick selected_rate when $PERFECT_SORT = 'selected_rate'
+            else null
+
+    view: variable is {
+        where: selected_eligible > 0, selected_matches < selected_eligible
+        select: course is course_identifier, meeting_days is scheduling_days, selected_matches, selected_eligible, selected_rate
+        calculate: position is row_number()
+        order_by: selected_rate desc, selected_matches desc, course asc, meeting_days asc
+    }
+}
+
+source: patterns_days_variable_rows is (patterns_days -> variable)
+
+query: patterns_days_variable is patterns_days_variable_rows -> {
+    where: position > $VARIABLE_PAGE * 15, position <= $VARIABLE_PAGE * 15 + 16
+    select: course, meeting_days, selected_matches, selected_eligible, selected_rate, position
+    order_by: position asc
+    limit: 16
+}
+
+query: patterns_days_perfect_count is patterns_days -> {
+    where: selected_eligible > 0, is_perfect
+    aggregate: qualifying_patterns is count()
+}
+
+source: patterns_days_perfect_rows is (
+    patterns_days -> {
+        where: selected_eligible > 0, is_perfect, search_text ~ $PERFECT_SEARCH
+        select:
+            course is course_identifier, meeting_days is scheduling_days
+            selected_matches, selected_eligible, selected_rate
+            text_asc is pick sort_text when $PERFECT_ASC else null
+            text_desc is pick sort_text when not $PERFECT_ASC else null
+            number_asc is pick sort_number when $PERFECT_ASC else null
+            number_desc is pick sort_number when not $PERFECT_ASC else null
+        calculate: position is row_number()
+        order_by:
+            text_asc asc, text_desc desc, number_asc asc, number_desc desc,
+            course asc, meeting_days asc
+    }
+)
+
+query: patterns_days_perfect is patterns_days_perfect_rows -> {
+    where: position > $PERFECT_PAGE * 25, position <= $PERFECT_PAGE * 25 + 26
+    select: course, meeting_days, selected_matches, selected_eligible, selected_rate, position
+    order_by: position asc
+    limit: 26
+}
+
+source: patterns_times is course_time_consistency extend {
+    where:
+        course_identifier ~ $COURSE,
+        course_subject ~ $SUBJECT,
+        $PATTERNS_EXACT_COURSE or eligible_terms >= 5
+    dimension:
+        eligible_terms is time_totals.total_timed_terms
+        eligible_sections is time_totals.total_timed_sections
+        selected_eligible is pick eligible_sections when $PATTERNS_BY_SECTION else eligible_terms
+        selected_matches is pick time_sections_offered when $PATTERNS_BY_SECTION else time_terms_offered
+        selected_rate is pick time_section_consistency_rate when $PATTERNS_BY_SECTION else time_term_consistency_rate
+        is_perfect is selected_matches = selected_eligible
+        search_text is lower(concat(course_identifier, ' ', scheduling_start_time, ' ', scheduling_end_time))
+        sort_text is
+            pick course_identifier when $PERFECT_SORT = 'course'
+            pick scheduling_start_time when $PERFECT_SORT = 'start_time'
+            pick scheduling_end_time when $PERFECT_SORT = 'end_time'
+            else null
+        sort_number is
+            pick selected_matches when $PERFECT_SORT = 'selected_matches'
+            pick selected_eligible when $PERFECT_SORT = 'selected_eligible'
+            pick selected_rate when $PERFECT_SORT = 'selected_rate'
+            else null
+
+    view: variable is {
+        where: selected_eligible > 0, selected_matches < selected_eligible
+        select: course is course_identifier, start_time is scheduling_start_time, end_time is scheduling_end_time, selected_matches, selected_eligible, selected_rate
+        calculate: position is row_number()
+        order_by: selected_rate desc, selected_matches desc, course asc, start_time asc, end_time asc
+    }
+}
+
+source: patterns_times_variable_rows is (patterns_times -> variable)
+
+query: patterns_times_variable is patterns_times_variable_rows -> {
+    where: position > $VARIABLE_PAGE * 15, position <= $VARIABLE_PAGE * 15 + 16
+    select: course, start_time, end_time, selected_matches, selected_eligible, selected_rate, position
+    order_by: position asc
+    limit: 16
+}
+
+query: patterns_times_perfect_count is patterns_times -> {
+    where: selected_eligible > 0, is_perfect
+    aggregate: qualifying_patterns is count()
+}
+
+source: patterns_times_perfect_rows is (
+    patterns_times -> {
+        where: selected_eligible > 0, is_perfect, search_text ~ $PERFECT_SEARCH
+        select:
+            course is course_identifier, start_time is scheduling_start_time, end_time is scheduling_end_time
+            selected_matches, selected_eligible, selected_rate
+            text_asc is pick sort_text when $PERFECT_ASC else null
+            text_desc is pick sort_text when not $PERFECT_ASC else null
+            number_asc is pick sort_number when $PERFECT_ASC else null
+            number_desc is pick sort_number when not $PERFECT_ASC else null
+        calculate: position is row_number()
+        order_by:
+            text_asc asc, text_desc desc, number_asc asc, number_desc desc,
+            course asc, start_time asc, end_time asc
+    }
+)
+
+query: patterns_times_perfect is patterns_times_perfect_rows -> {
+    where: position > $PERFECT_PAGE * 25, position <= $PERFECT_PAGE * 25 + 26
+    select: course, start_time, end_time, selected_matches, selected_eligible, selected_rate, position
+    order_by: position asc
+    limit: 26
+}
+
+source: patterns_combined_source is course_schedule_consistency extend {
+    where:
+        course_identifier ~ $COURSE,
+        course_subject ~ $SUBJECT
+    dimension:
+        selected_rate is pick schedule_section_consistency_rate when $PATTERNS_BY_SECTION
+            else schedule_term_consistency_rate
+        sort_number is
+            pick schedule_terms_offered when $COMBINED_SORT = 'matching_terms'
+            pick schedule_sections_offered when $COMBINED_SORT = 'matching_sections'
+            pick schedule_term_consistency_rate when $COMBINED_SORT = 'term_rate'
+            pick schedule_section_consistency_rate when $COMBINED_SORT = 'section_rate'
+            pick selected_rate when $COMBINED_SORT = 'selected_rate'
+            else null
+        sort_text is
+            pick course_identifier when $COMBINED_SORT = 'course'
+            pick course_subject when $COMBINED_SORT = 'subject'
+            pick scheduling_days when $COMBINED_SORT = 'meeting_days'
+            pick scheduling_start_time when $COMBINED_SORT = 'start_time'
+            pick scheduling_end_time when $COMBINED_SORT = 'end_time'
+            else null
+}
+
+// Keep table pagination in the query so HTML never drops rows at the runtime cap.
+source: patterns_combined_rows is (
+    patterns_combined_source -> {
+        select:
+            course is course_identifier, subject is course_subject, meeting_days is scheduling_days
+            start_time is scheduling_start_time, end_time is scheduling_end_time
+            matching_terms is schedule_terms_offered, matching_sections is schedule_sections_offered
+            term_rate is schedule_term_consistency_rate, section_rate is schedule_section_consistency_rate
+            text_asc is pick sort_text when $COMBINED_ASC else null
+            text_desc is pick sort_text when not $COMBINED_ASC else null
+            number_asc is pick sort_number when $COMBINED_ASC else null
+            number_desc is pick sort_number when not $COMBINED_ASC else null
+        calculate: position is row_number()
+        order_by:
+            text_asc asc, text_desc desc, number_asc asc, number_desc desc,
+            course asc, subject asc, meeting_days asc, start_time asc, end_time asc
+    }
+)
+
+query: patterns_combined is patterns_combined_rows -> {
+    where: position > $COMBINED_PAGE * 25, position <= $COMBINED_PAGE * 25 + 26
+    select: course, subject, meeting_days, start_time, end_time,
+        matching_terms, matching_sections, term_rate, section_rate, position
+    order_by: position asc
+    limit: 26
+}
+
+source: patterns_assignments is scheduling extend {
+    where:
+        is_active,
+        course_identifier ~ $COURSE,
+        course_subject ~ $SUBJECT,
+        lower(concat(academic_term, ' ', course_identifier, ' ', course_section, ' ',
+            building_description, ' ', building_room, ' ', days_of_week, ' ',
+            begin_time_formatted, ' ', end_time_formatted, ' ', section_capacity::string)) ~ $HISTORY_SEARCH
+    dimension:
+        sort_number is
+            pick term_code when $HISTORY_SORT = 'term'
+            pick begin_time_minutes when $HISTORY_SORT = 'start_time'
+            pick end_time_minutes when $HISTORY_SORT = 'end_time'
+            pick section_capacity when $HISTORY_SORT = 'capacity'
+            else null
+        sort_text is
+            pick course_identifier when $HISTORY_SORT = 'course'
+            pick course_section::string when $HISTORY_SORT = 'course_section'
+            pick building_description when $HISTORY_SORT = 'building'
+            pick building_room when $HISTORY_SORT = 'classroom'
+            pick days_of_week when $HISTORY_SORT = 'meeting_days'
+            else null
+}
+
+source: patterns_assignment_rows is (
+    patterns_assignments -> {
+        select:
+            term is academic_term
+            course is course_identifier
+            course_section
+            building is building_description
+            classroom is building_room
+            meeting_days is days_of_week
+            start_time is begin_time_formatted
+            end_time is end_time_formatted
+            capacity is section_capacity
+            term_code, section_id, start_date, end_date
+            text_asc is pick sort_text when $HISTORY_ASC else null
+            text_desc is pick sort_text when not $HISTORY_ASC else null
+            number_asc is pick sort_number when $HISTORY_ASC else null
+            number_desc is pick sort_number when not $HISTORY_ASC else null
+        calculate: position is row_number()
+        order_by:
+            text_asc asc, text_desc desc, number_asc asc, number_desc desc,
+            term_code desc, course asc, course_section asc, section_id asc, start_date asc, end_date asc,
+            building asc, classroom asc, meeting_days asc, start_time asc, end_time asc, capacity asc
+    }
+)
+
+query: patterns_history is patterns_assignment_rows -> {
+    where: position > $HISTORY_PAGE * 25, position <= $HISTORY_PAGE * 25 + 26
+    select: term, course, course_section, building, classroom, meeting_days, start_time, end_time, capacity, position
+    order_by: position asc
+    limit: 26
+}
