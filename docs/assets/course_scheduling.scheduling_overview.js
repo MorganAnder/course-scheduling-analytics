@@ -1,5 +1,5 @@
 globalThis.process||={env:{},platform:'browser',versions:{},argv:[],cwd:()=>'/'};
-import{b as I}from"./chunk-4PRGML6X.js";import{a as z,b as oe,c as C,d as B,f as j,g as k,j as $,k as N,l as F,m as Y,n as G,o as K,p as J}from"./chunk-2RAKJBLI.js";var f=z(oe());var e=z(B()),S="#041E42",Z={Fall:S,Spring:"#517493",Summer:"#C8102E"},V=["Zero","1\u201315","16\u201330","31\u201350","51\u2013100","101+"],w=new Intl.NumberFormat("en-US"),ee=new Intl.NumberFormat("en-US",{maximumFractionDigits:1}),te=new Intl.NumberFormat("en-US",{style:"percent",maximumFractionDigits:2}),ne=`
+import{c as I}from"./chunk-F75NSBVD.js";import{a as z,b as oe,c as C,d as B,f as j,g as k,j as $,k as N,l as F,m as Y,n as G,o as K,p as J}from"./chunk-2RAKJBLI.js";var f=z(oe());var e=z(B()),S="#041E42",Z={Fall:S,Spring:"#517493",Summer:"#C8102E"},V=["Zero","1\u201315","16\u201330","31\u201350","51\u2013100","101+"],w=new Intl.NumberFormat("en-US"),ee=new Intl.NumberFormat("en-US",{maximumFractionDigits:1}),te=new Intl.NumberFormat("en-US",{style:"percent",maximumFractionDigits:2}),ne=`
   html:has(.scheduling-overview), body:has(.scheduling-overview) { background: #041E42; }
   .scheduling-overview {
     --dash-accent: #041E42;

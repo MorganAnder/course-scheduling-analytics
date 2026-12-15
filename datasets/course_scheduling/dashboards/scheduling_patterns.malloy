@@ -13,10 +13,10 @@ given:
     HISTORY_PAGE :: number is 0
     HISTORY_SORT :: string is 'term'
     HISTORY_ASC :: boolean is false
-    HISTORY_SEARCH :: filter<string> is f''
     PATTERNS_EXACT_COURSE :: boolean is false
     VARIABLE_PAGE :: number is 0
-    PANEL_COURSE_SEARCH :: filter<string> is f''
+    PANEL_COURSES :: filter<string> is f''
+    PANEL_CLASSROOMS :: filter<string> is f''
 
 source: patterns_offerings is scheduling extend {
     where:
@@ -45,7 +45,7 @@ query: patterns_all_terms_courses is patterns_offerings -> by_course + {
 }
 
 query: patterns_offering_frequency is patterns_offerings -> by_course + {
-    where: lower(course_identifier) ~ $PANEL_COURSE_SEARCH
+    where: course_identifier ~ $PANEL_COURSES
     having: terms_offered < 30
     order_by: terms_offered desc, course asc
     limit: 15
@@ -54,7 +54,9 @@ query: patterns_offering_frequency is patterns_offerings -> by_course + {
 source: patterns_rooms is materialized_course_patterns extend {
     where:
         pattern_type = 'classroom',
-        lower(course_identifier) ~ $PANEL_COURSE_SEARCH,
+        course_identifier ~ $PANEL_COURSES,
+        classroom ~ $PANEL_CLASSROOMS,
+        $PATTERNS_EXACT_COURSE or eligible_terms >= 5,
         course_identifier ~ $COURSE,
         split_part!string(course_identifier, '-', 1) ~ $SUBJECT
     dimension:
@@ -66,21 +68,26 @@ source: patterns_rooms is materialized_course_patterns extend {
             course is course_identifier, classroom, building
             eligible_terms, eligible_sections, matching_terms, matching_sections,
             term_rate, section_rate, selected_rate, selected_matches
+        calculate: position is row_number()
         order_by: selected_rate desc, selected_matches desc, course asc, classroom asc, building asc
     }
 }
 
-query: patterns_rooms_course is patterns_rooms -> by_consistency
-query: patterns_rooms_ranked is patterns_rooms -> by_consistency + {
-    where: eligible_terms >= 5
-    order_by: selected_rate desc, selected_matches desc, course asc, classroom asc, building asc
-    limit: 15
+source: patterns_rooms_rows is (patterns_rooms -> by_consistency)
+
+query: patterns_rooms_ranked is patterns_rooms_rows -> {
+    where: position > $VARIABLE_PAGE * 5, position <= $VARIABLE_PAGE * 5 + 6
+    select: course, classroom, building, eligible_terms, eligible_sections, matching_terms, matching_sections,
+        term_rate, section_rate, selected_rate, selected_matches, position
+    order_by: position asc
+    limit: 6
 }
 
 source: patterns_buildings is materialized_course_patterns extend {
     where:
         pattern_type = 'building',
-        lower(course_identifier) ~ $PANEL_COURSE_SEARCH,
+        course_identifier ~ $PANEL_COURSES,
+        $PATTERNS_EXACT_COURSE or eligible_terms >= 5,
         course_identifier ~ $COURSE,
         split_part!string(course_identifier, '-', 1) ~ $SUBJECT
     dimension:
@@ -92,21 +99,25 @@ source: patterns_buildings is materialized_course_patterns extend {
             course is course_identifier, building
             eligible_terms, eligible_sections, matching_terms, matching_sections,
             term_rate, section_rate, selected_rate, selected_matches
+        calculate: position is row_number()
         order_by: selected_rate desc, selected_matches desc, course asc, building asc
     }
 }
 
-query: patterns_buildings_course is patterns_buildings -> by_consistency
-query: patterns_buildings_ranked is patterns_buildings -> by_consistency + {
-    where: eligible_terms >= 5
-    order_by: selected_rate desc, selected_matches desc, course asc, building asc
-    limit: 15
+source: patterns_buildings_rows is (patterns_buildings -> by_consistency)
+
+query: patterns_buildings_ranked is patterns_buildings_rows -> {
+    where: position > $VARIABLE_PAGE * 5, position <= $VARIABLE_PAGE * 5 + 6
+    select: course, building, eligible_terms, eligible_sections, matching_terms, matching_sections,
+        term_rate, section_rate, selected_rate, selected_matches, position
+    order_by: position asc
+    limit: 6
 }
 
 source: patterns_days is materialized_course_patterns extend {
     where:
         pattern_type = 'day',
-        lower(course_identifier) ~ $PANEL_COURSE_SEARCH,
+        course_identifier ~ $PANEL_COURSES,
         course_identifier ~ $COURSE,
         split_part!string(course_identifier, '-', 1) ~ $SUBJECT,
         $PATTERNS_EXACT_COURSE or eligible_terms >= 5
@@ -126,16 +137,16 @@ source: patterns_days is materialized_course_patterns extend {
 source: patterns_days_variable_rows is (patterns_days -> variable)
 
 query: patterns_days_variable is patterns_days_variable_rows -> {
-    where: position > $VARIABLE_PAGE * 15, position <= $VARIABLE_PAGE * 15 + 16
+    where: position > $VARIABLE_PAGE * 5, position <= $VARIABLE_PAGE * 5 + 6
     select: course, meeting_days, selected_matches, selected_eligible, selected_rate, position
     order_by: position asc
-    limit: 16
+    limit: 6
 }
 
 source: patterns_times is materialized_course_patterns extend {
     where:
         pattern_type = 'time',
-        lower(course_identifier) ~ $PANEL_COURSE_SEARCH,
+        course_identifier ~ $PANEL_COURSES,
         course_identifier ~ $COURSE,
         split_part!string(course_identifier, '-', 1) ~ $SUBJECT,
         $PATTERNS_EXACT_COURSE or eligible_terms >= 5
@@ -155,16 +166,16 @@ source: patterns_times is materialized_course_patterns extend {
 source: patterns_times_variable_rows is (patterns_times -> variable)
 
 query: patterns_times_variable is patterns_times_variable_rows -> {
-    where: position > $VARIABLE_PAGE * 15, position <= $VARIABLE_PAGE * 15 + 16
+    where: position > $VARIABLE_PAGE * 5, position <= $VARIABLE_PAGE * 5 + 6
     select: course, start_time, end_time, selected_matches, selected_eligible, selected_rate, position
     order_by: position asc
-    limit: 16
+    limit: 6
 }
 
 source: patterns_combined_source is materialized_course_patterns extend {
     where:
         pattern_type = 'combined',
-        lower(course_identifier) ~ $PANEL_COURSE_SEARCH,
+        course_identifier ~ $PANEL_COURSES,
         course_identifier ~ $COURSE,
         split_part!string(course_identifier, '-', 1) ~ $SUBJECT
     dimension:
@@ -218,9 +229,8 @@ source: patterns_assignments is scheduling extend {
         is_active,
         course_identifier ~ $COURSE,
         split_part!string(course_identifier, '-', 1) ~ $SUBJECT,
-        lower(concat(academic_term, ' ', course_identifier, ' ', course_section, ' ',
-            building_description, ' ', building_room, ' ', days_of_week, ' ',
-            begin_time_formatted, ' ', end_time_formatted, ' ', section_capacity::string)) ~ $HISTORY_SEARCH
+        course_identifier ~ $PANEL_COURSES,
+        building_room ~ $PANEL_CLASSROOMS
     dimension:
         sort_number is
             pick term_code when $HISTORY_SORT = 'term'
@@ -267,4 +277,48 @@ query: patterns_history is patterns_assignment_rows -> {
     select: term, course, course_section, building, classroom, meeting_days, start_time, end_time, capacity, position
     order_by: position asc
     limit: 26
+}
+
+// Shared option results cover the dashboard scope before any panel limits.
+query: patterns_offering_options is patterns_offerings -> {
+    nest: courses is {
+        where: course_identifier is not null
+        group_by: course is course_identifier
+        aggregate: terms_offered
+        order_by: course asc
+    }
+    nest: classrooms is {
+        where: building_room is not null, building_room != '-'
+        group_by: classroom is building_room
+        order_by: classroom asc
+    }
+}
+
+source: pattern_option_rows is materialized_course_patterns extend {
+    where:
+        course_identifier is not null,
+        course_identifier ~ $COURSE,
+        split_part!string(course_identifier, '-', 1) ~ $SUBJECT,
+        pattern_type = 'combined' or $PATTERNS_EXACT_COURSE or eligible_terms >= 5
+    dimension:
+        variable is pick matching_sections < eligible_sections when $PATTERNS_BY_SECTION
+            else matching_terms < eligible_terms
+}
+
+query: patterns_consistency_options is pattern_option_rows -> {
+    nest: courses is {
+        group_by: course is course_identifier
+        aggregate:
+            rooms is count() { where: pattern_type = 'classroom' } > 0
+            buildings is count() { where: pattern_type = 'building' } > 0
+            has_days is count() { where: pattern_type = 'day', variable } > 0
+            has_times is count() { where: pattern_type = 'time', variable } > 0
+            combined is count() { where: pattern_type = 'combined' } > 0
+        order_by: course asc
+    }
+    nest: classrooms is {
+        where: pattern_type = 'classroom', classroom is not null
+        group_by: classroom
+        order_by: classroom asc
+    }
 }

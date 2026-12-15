@@ -1,6 +1,6 @@
-import React, { useState } from "react";
-import { Controls, Given, filters, useGiven, useQuery } from "@malloyyo/dashboard";
-import { DependentSelect } from "./components/dependent-select.jsx";
+import React, { useEffect, useState } from "react";
+import { Controls, filters, useGiven, useQuery } from "@malloyyo/dashboard";
+import { DependentSelect, GivenMultiSelect, SearchableMultiSelect } from "./components/dependent-select.jsx";
 import { DashboardNavigation } from "./components/dashboard-navigation.jsx";
 
 const integer = new Intl.NumberFormat("en-US");
@@ -9,6 +9,7 @@ const percent = new Intl.NumberFormat("en-US", { style: "percent", maximumFracti
 const number = (value, formatter = integer) => value == null ? "—" : formatter.format(value);
 const historicalTerms = 30;
 const pageSize = 25;
+const chartPageSize = 5;
 
 const styles = `
   html:has(.patterns), body:has(.patterns) { background: #041E42; }
@@ -113,21 +114,22 @@ function useScopedPage(scope, bySection) {
   return [cursor.key === key ? cursor.page : 0, page => setCursor({ key, page })];
 }
 
-function PanelSearch({ label = "Search course identifier", onSearch }) {
-  const [draft, setDraft] = useState("");
-  const [applied, setApplied] = useState("");
-  const apply = value => {
-    setApplied(value);
-    onSearch(value ? filters.contains(value) : "");
-  };
-  return <form className="patterns-search" onSubmit={event => {
-    event.preventDefault();
-    apply(draft.trim().toLowerCase());
-  }}>
-    <label>{label} <input type="search" value={draft} onChange={event => setDraft(event.target.value)} /></label>
-    <button type="submit">Search</button>
-    <button type="button" disabled={!applied && !draft} onClick={() => { setDraft(""); apply(""); }}>Clear</button>
-  </form>;
+function usePanelFilter(options) {
+  const [values, setValues] = useState([]);
+  useEffect(() => {
+    if (!options) return;
+    setValues(previous => previous.every(value => options.includes(value))
+      ? previous : previous.filter(value => options.includes(value)));
+  }, [options]);
+  return { values, setValues, filter: values.length ? filters.oneOf(...values) : "" };
+}
+
+function PanelDropdown({ label, options, selection, resetPage }) {
+  return <SearchableMultiSelect label={label} options={options ?? []}
+    values={selection.values} loading={!options} onChange={values => {
+      selection.setValues(values);
+      resetPage?.(0);
+    }} />;
 }
 
 // Native buttons use the same pointer and keyboard behavior as Scheduling
@@ -146,18 +148,20 @@ function Bars({ rows, describe, onPick, selected }) {
 }
 
 const chartDefinitions = [
-  ["Classroom Consistency", "patterns_rooms_ranked", "patterns_rooms_course",
+  ["Classroom Consistency", "patterns_rooms_ranked", "rooms",
     row => `${row.classroom} · ${row.building ?? "Unknown building"}`],
-  ["Building Consistency", "patterns_buildings_ranked", "patterns_buildings_course",
+  ["Building Consistency", "patterns_buildings_ranked", "buildings",
     row => row.building ?? "Unknown building"],
 ];
 
-function PatternChart({ definition, scope, bySection, selected, onPick }) {
-  const [title, rankedQuery, courseQuery, caption] = definition;
+function PatternChart({ definition, scope, bySection, selected, onPick, options, roomOptions }) {
+  const [title, rankedQuery, , caption] = definition;
   const [page, setPage] = useScopedPage(scope, bySection);
-  const [search, setSearch] = useState("");
-  const result = useQuery({ query: selected ? courseQuery : rankedQuery,
-    givens: { ...scope, PATTERNS_BY_SECTION: bySection, PANEL_COURSE_SEARCH: search } });
+  const courses = usePanelFilter(options);
+  const rooms = usePanelFilter(roomOptions);
+  const result = useQuery({ query: rankedQuery, givens: { ...scope, PATTERNS_BY_SECTION: bySection,
+    PATTERNS_EXACT_COURSE: Boolean(selected), VARIABLE_PAGE: page,
+    PANEL_COURSES: courses.filter, PANEL_CLASSROOMS: rooms.filter } });
   const unit = bySection ? "sections" : "semesters";
   function describe(row) {
     const matching = bySection ? row.matching_sections : row.matching_terms;
@@ -171,46 +175,50 @@ function PatternChart({ definition, scope, bySection, selected, onPick }) {
     };
   }
   return <Card title={title}>
-    <PanelSearch onSearch={value => { setSearch(value); setPage(0); }} />
+    <div className="patterns-search">
+      <PanelDropdown label="Course" options={options} selection={courses} resetPage={setPage} />
+      {definition[2] === "rooms" && <PanelDropdown label="Classroom" options={roomOptions} selection={rooms} resetPage={setPage} />}
+    </div>
     <p className="patterns-note">Matching / eligible {unit}</p>
     <Result result={result}>{rows => <>
-      <Bars rows={rows.slice(page * 15, (page + 1) * 15)} describe={describe} onPick={onPick} selected={selected} />
-      {rows.length > 15 && <Pages page={page} setPage={setPage} hasNext={(page + 1) * 15 < rows.length} label={`${title} pages`} />}
+      <Bars rows={rows.slice(0, chartPageSize)} describe={describe} onPick={onPick} selected={selected} />
     </>}</Result>
+    {(page > 0 || result.rows.length > chartPageSize) && <Pages page={page} setPage={setPage}
+      hasNext={!result.loading && !result.error && result.rows.length > chartPageSize} label={`${title} pages`} />}
   </Card>;
 }
 
 const variableDefinitions = [
   {
-    key: "days", title: "Day-of-Week",
+    key: "days", optionKey: "has_days", title: "Day-of-Week",
     caption: row => row.meeting_days,
   },
   {
-    key: "times", title: "Time-Slot",
+    key: "times", optionKey: "has_times", title: "Time-Slot",
     caption: row => `${row.start_time}–${row.end_time}`,
   },
 ];
 
-function VariablePatterns({ definition, scope, bySection, selected, onPick }) {
+function VariablePatterns({ definition, scope, bySection, selected, onPick, options }) {
   const [page, setPage] = useScopedPage(scope, bySection);
-  const [search, setSearch] = useState("");
+  const courses = usePanelFilter(options);
   const givens = { ...scope, PATTERNS_BY_SECTION: bySection, PATTERNS_EXACT_COURSE: Boolean(selected) };
   const title = `Variable ${definition.title} Patterns`;
   const unit = bySection ? "sections" : "semesters";
   const variable = useQuery({
     query: `patterns_${definition.key}_variable`,
-    givens: { ...givens, VARIABLE_PAGE: page, PANEL_COURSE_SEARCH: search },
+    givens: { ...givens, VARIABLE_PAGE: page, PANEL_COURSES: courses.filter },
   });
 
   return <Card title={title}>
-    <PanelSearch onSearch={value => { setSearch(value); setPage(0); }} />
-    <p className="patterns-note">Ranked by consistency, 15 per page. Matching / eligible {unit}.</p>
+    <div className="patterns-search"><PanelDropdown label="Course" options={options} selection={courses} resetPage={setPage} /></div>
+    <p className="patterns-note">Ranked by consistency, five per page. Matching / eligible {unit}.</p>
     <Result result={variable} empty="No matching patterns have consistency below 100%.">
       {rows => <div className="patterns-frequency">
         <div className="patterns-frequency-axis" aria-label="Horizontal axis, 0% to 100% consistency">
           <span className="patterns-frequency-ticks" aria-hidden="true">{[0, 50, 100].map(tick => <span key={tick}>{tick}%</span>)}</span>
         </div>
-        <Bars rows={rows.slice(0, 15)} selected={selected} onPick={onPick} describe={row => {
+        <Bars rows={rows.slice(0, chartPageSize)} selected={selected} onPick={onPick} describe={row => {
           const caption = definition.caption(row);
           const rounded = number(row.selected_rate, percent);
           const metric = rounded === "100%" ? "<100%" : rounded;
@@ -222,8 +230,8 @@ function VariablePatterns({ definition, scope, bySection, selected, onPick }) {
         }} />
       </div>}
     </Result>
-    {(page > 0 || variable.rows.length > 15) && <Pages page={page} setPage={setPage}
-      hasNext={!variable.loading && !variable.error && variable.rows.length > 15} label={`${title} pages`} />}
+    {(page > 0 || variable.rows.length > chartPageSize) && <Pages page={page} setPage={setPage}
+      hasNext={!variable.loading && !variable.error && variable.rows.length > chartPageSize} label={`${title} pages`} />}
   </Card>;
 }
 
@@ -239,24 +247,27 @@ const historyColumns = [
   ["start_time", "Start time"], ["end_time", "End time"], ["capacity", "Section capacity", integer],
 ];
 
-function AssignmentsTable({ scope, bySection, history = false }) {
+function AssignmentsTable({ scope, bySection, history = false, options, roomOptions }) {
   const [page, setPage] = useScopedPage(scope, bySection);
   const [sort, setSort] = useState({ field: history ? "term" : "selected_rate", asc: false });
-  const [search, setSearch] = useState("");
+  const courses = usePanelFilter(options);
+  const rooms = usePanelFilter(roomOptions);
   const columns = history ? historyColumns : combinedColumns;
   const title = history ? "Detailed Course Scheduling History" : "Combined Scheduling Patterns";
   const preferred = bySection ? "section_rate" : "term_rate";
   const result = useQuery({
     query: history ? "patterns_history" : "patterns_combined",
     givens: history
-      ? { ...scope, HISTORY_PAGE: page, HISTORY_SORT: sort.field, HISTORY_ASC: sort.asc, HISTORY_SEARCH: search }
-      : { ...scope, PATTERNS_BY_SECTION: bySection, COMBINED_PAGE: page, COMBINED_SORT: sort.field, COMBINED_ASC: sort.asc, PANEL_COURSE_SEARCH: search },
+      ? { ...scope, HISTORY_PAGE: page, HISTORY_SORT: sort.field, HISTORY_ASC: sort.asc, PANEL_COURSES: courses.filter, PANEL_CLASSROOMS: rooms.filter }
+      : { ...scope, PATTERNS_BY_SECTION: bySection, COMBINED_PAGE: page, COMBINED_SORT: sort.field, COMBINED_ASC: sort.asc, PANEL_COURSES: courses.filter },
   });
   const currentSort = sort.field === "selected_rate" ? preferred : sort.field;
   return <Card title={title} block>
     {history && <p className="patterns-note">Active scheduling assignments. A section can have multiple meeting rows, and repeated source records are retained.</p>}
-    <PanelSearch label={history ? "Search scheduling assignments" : undefined}
-      onSearch={value => { setSearch(value); setPage(0); }} />
+    <div className="patterns-search">
+      <PanelDropdown label="Course" options={options} selection={courses} resetPage={setPage} />
+      {history && <PanelDropdown label="Classroom" options={roomOptions} selection={rooms} resetPage={setPage} />}
+    </div>
     <Result result={result}>{rows => <div className="patterns-scroll">
       <table className="patterns-table" aria-label={title}>
         <thead><tr>{columns.map(([field, label, formatter]) =>
@@ -300,9 +311,19 @@ export default function SchedulingPatterns({ dashboard, dashboards = [], givens 
   const chooseCourse = value => course.set(filters.oneOf(value));
   const kpis = useQuery({ query: "patterns_kpis", givens: scope });
   const allTerms = useQuery({ query: "patterns_all_terms_courses", givens: scope });
-  const [frequencySearch, setFrequencySearch] = useState("");
+  const offerings = useQuery({ query: "patterns_offering_options", givens: scope });
+  const optionResult = useQuery({ query: "patterns_consistency_options", givens: {
+    ...scope, PATTERNS_BY_SECTION: bySection, PATTERNS_EXACT_COURSE: Boolean(selected),
+  } });
+  const offeringOptions = !offerings.loading && !offerings.error ? offerings.rows[0] : undefined;
+  const consistencyOptions = !optionResult.loading && !optionResult.error ? optionResult.rows[0] : undefined;
+  const courseOptions = key => consistencyOptions && (consistencyOptions.courses ?? [])
+    .filter(row => row[key]).map(row => row.course);
+  const frequencyOptions = offeringOptions && (offeringOptions.courses ?? [])
+    .filter(row => Number(row.terms_offered) < historicalTerms).map(row => row.course);
+  const frequencySelection = usePanelFilter(frequencyOptions);
   const frequency = useQuery({ query: "patterns_offering_frequency",
-    givens: { ...scope, PANEL_COURSE_SEARCH: frequencySearch } });
+    givens: { ...scope, PANEL_COURSES: frequencySelection.filter } });
 
   return <main className="patterns">
     <style>{styles}</style>
@@ -312,7 +333,7 @@ export default function SchedulingPatterns({ dashboard, dashboards = [], givens 
       <p>Historical Course Scheduling Consistency and Recurring Assignments</p>
     </header>
     <div className="patterns-controls">
-      <Controls><Given name="SUBJECT" /><DependentSelect name="COURSE" parent="SUBJECT" query="dependent_course_options" /></Controls>
+      <Controls><GivenMultiSelect name="SUBJECT" /><DependentSelect name="COURSE" parent="SUBJECT" query="dependent_course_options" /></Controls>
       <label className="patterns-measure">Consistency measurement
         <select value={bySection ? "section" : "semester"} onChange={event => mode.set(event.target.value === "section")}>
           <option value="semester">Semester-Based Consistency</option>
@@ -339,7 +360,7 @@ export default function SchedulingPatterns({ dashboard, dashboards = [], givens 
       </Result>
     </Card>
     <Card title="Course Offering Frequency" block>
-      <PanelSearch onSearch={setFrequencySearch} />
+      <div className="patterns-search"><PanelDropdown label="Course" options={frequencyOptions} selection={frequencySelection} /></div>
       <p className="patterns-note">Top 15 courses offered in fewer than 30 historical terms, including Summer. Select a bar to filter by course.</p>
       <Result result={frequency} empty="No courses matching the selected filters were offered in fewer than 30 terms.">
         {rows => <div className="patterns-frequency">
@@ -360,12 +381,16 @@ export default function SchedulingPatterns({ dashboard, dashboards = [], givens 
       : "Consistency charts require at least five eligible semesters per course. Select a specific course to see its patterns without this threshold."}</p>
     <div className="patterns-grid">
       {chartDefinitions.map(definition => <PatternChart key={definition[0]}
-        definition={definition} scope={scope} bySection={bySection} selected={selected} onPick={chooseCourse} />)}
+        definition={definition} scope={scope} bySection={bySection} selected={selected} onPick={chooseCourse}
+        options={courseOptions(definition[2])} roomOptions={consistencyOptions && (consistencyOptions.classrooms ?? []).map(row => row.classroom)} />)}
       {variableDefinitions.map(definition => <VariablePatterns key={definition.key}
-        definition={definition} scope={scope} bySection={bySection} selected={selected} onPick={chooseCourse} />)}
+        definition={definition} scope={scope} bySection={bySection} selected={selected} onPick={chooseCourse}
+        options={courseOptions(definition.optionKey)} />)}
     </div>
-    <AssignmentsTable scope={scope} bySection={bySection} />
-    <AssignmentsTable key={`history-${scopeKey}`} scope={scope} history />
+    <AssignmentsTable scope={scope} bySection={bySection} options={courseOptions("combined")} />
+    <AssignmentsTable key={`history-${scopeKey}`} scope={scope} history
+      options={offeringOptions && (offeringOptions.courses ?? []).map(row => row.course)}
+      roomOptions={offeringOptions && (offeringOptions.classrooms ?? []).map(row => row.classroom)} />
     <Card title="Methodology" block>
       <p className="patterns-note">
         The dashboard covers active scheduling records across all 30 observed academic terms, including Summer.

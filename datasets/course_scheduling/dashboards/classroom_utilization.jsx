@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Controls, Given, VegaChart, filters, useGiven, useQuery } from "@malloyyo/dashboard";
-import { DependentSelect, SearchableSelect } from "./components/dependent-select.jsx";
+import { DependentSelect, SearchableMultiSelect } from "./components/dependent-select.jsx";
 import { DashboardLink, DashboardNavigation } from "./components/dashboard-navigation.jsx";
 import { AcademicTermSelect } from "./components/academic-term-select.jsx";
 
@@ -275,12 +275,12 @@ function LocationActions({ dashboards, building, classroom, academicTerm }) {
 }
 
 function RoomTable({ rows, dashboards, academicTerm }) {
-  const [tableBuilding, setTableBuilding] = useState("");
+  const [tableRooms, setTableRooms] = useState([]);
   const [sort, setSort] = useState({ field: "building", descending: false });
   const [requestedPage, setPage] = useState(0);
-  const buildings = [...new Set(rows.map(row => row.building).filter(Boolean))].sort();
-  const selected = buildings.includes(tableBuilding) ? tableBuilding : "";
-  const matching = rows.filter(row => !selected || row.building === selected);
+  const classrooms = [...new Set(rows.map(row => row.classroom).filter(Boolean))].sort();
+  const selected = tableRooms.filter(room => classrooms.includes(room));
+  const matching = rows.filter(row => !selected.length || selected.includes(row.classroom));
   matching.sort((a, b) => {
     const left = a[sort.field];
     const right = b[sort.field];
@@ -294,8 +294,8 @@ function RoomTable({ rows, dashboards, academicTerm }) {
   const page = Math.min(requestedPage, pageCount - 1);
   return <>
     <div className="cu-table-tools">
-      <SearchableSelect label="Building" options={buildings.map(value => ({ value, text: value }))}
-        value={selected} onChange={value => { setTableBuilding(value); setPage(0); }} />
+      <SearchableMultiSelect label="Table classroom" options={classrooms} values={selected}
+        onChange={values => { setTableRooms(values); setPage(0); }} />
       <span aria-live="polite">{matching.length} classrooms</span>
     </div>
     <div className="cu-scroll">

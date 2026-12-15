@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Controls, Given, filters, useGiven, useQuery } from "@malloyyo/dashboard";
-import { DependentSelect } from "./components/dependent-select.jsx";
+import { Controls, filters, useQuery } from "@malloyyo/dashboard";
+import { DependentSelect, GivenMultiSelect } from "./components/dependent-select.jsx";
 import { DashboardLink, DashboardNavigation } from "./components/dashboard-navigation.jsx";
 import { AcademicTermSelect } from "./components/academic-term-select.jsx";
 import { campusMapImage } from "./components/campus-map-image.js";
@@ -31,6 +31,7 @@ const styles = `
   .campus-map h1 { font-size: clamp(1.55rem, 4vw, 2.7rem); line-height: 1.15; margin: 0; }
   .campus-map h2 { font-size: 1.125rem; margin: 0 0 6px; }
   .campus-map p { margin: 6px 0; }
+  .campus-map-controls > p { padding: 0 12px 10px; margin: 0; color: var(--dash-muted); font-size: .8125rem; }
   .campus-map-controls { background: #f1f5f9; color: #041E42; border-radius: 10px; }
   .campus-map-card { background: #fff; color: #041E42; border: 1px solid #cad4e0; border-radius: 10px; margin-top: 12px; padding: clamp(9px, 1.5vw, 16px); min-width: 0; }
   .campus-map-frame { container-type: inline-size; }
@@ -115,7 +116,7 @@ function resolveLocations(directory, activity) {
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 const fitView = (zoom, x, y) => ({ zoom, x: clamp(x, 1 - zoom, 0), y: clamp(y, 1 - zoom, 0) });
 
-function CampusMapView({ points, selectedKeys, onPick, loading, error, drillScope }) {
+function CampusMapView({ points, selectedKeys, onPick, onEmpty, resetKey, loading, error, drillScope }) {
   const [view, setView] = useState(initialView);
   const [dragging, setDragging] = useState(false);
   const [hover, setHover] = useState(null);
@@ -127,6 +128,8 @@ function CampusMapView({ points, selectedKeys, onPick, loading, error, drillScop
   useEffect(() => {
     if (opened) popover.current?.querySelector("a")?.focus({ preventScroll: true });
   }, [opened]);
+
+  useEffect(() => { setOpened(null); }, [resetKey]);
 
   function closeActions(restoreFocus = false) {
     setOpened(null);
@@ -145,24 +148,31 @@ function CampusMapView({ points, selectedKeys, onPick, loading, error, drillScop
   }
   function startPan(event) {
     if (event.button !== 0 || event.target.closest(".campus-map-marker, .campus-map-popover")) return;
-    closeActions();
-    if (view.zoom === 1) return;
     const bounds = event.currentTarget.getBoundingClientRect();
     gesture.current = { id: event.pointerId, startX: event.clientX, startY: event.clientY, ...view, width: bounds.width, height: bounds.height };
-    event.currentTarget.setPointerCapture(event.pointerId);
-    setHover(null);
-    setDragging(true);
+    if (view.zoom > 1) event.currentTarget.setPointerCapture(event.pointerId);
   }
   function movePan(event) {
     const data = gesture.current;
     if (!data || data.id !== event.pointerId) return;
+    if (Math.hypot(event.clientX - data.startX, event.clientY - data.startY) > 5) data.moved = true;
+    if (!data.moved || data.zoom === 1) return;
+    setHover(null);
+    setDragging(true);
     setView(fitView(data.zoom, data.x + (event.clientX - data.startX) / data.width,
       data.y + (event.clientY - data.startY) / data.height));
   }
   function endPan(event) {
-    if (gesture.current?.id !== event.pointerId) return;
+    const data = gesture.current;
+    if (data?.id !== event.pointerId) return;
     gesture.current = null;
     setDragging(false);
+    if (event.type === "pointerup" && !data.moved &&
+        Math.hypot(event.clientX - data.startX, event.clientY - data.startY) <= 5) {
+      closeActions();
+      setHover(null);
+      onEmpty();
+    }
   }
   function keyboardPan(event) {
     if (event.target !== event.currentTarget || view.zoom === 1) return;
@@ -291,30 +301,36 @@ function UnmappedLocations({ locations, onPick }) {
 
 export default function CampusMap({ dashboard, dashboards = [], givens }) {
   const { ACADEMIC_TERM, SUBJECT, COURSE, BUILDING } = givens;
-  const building = useGiven("BUILDING");
+  const [mapBuilding, setMapBuilding] = useState("");
+  const effectiveBuilding = mapBuilding || BUILDING;
   const [summaryKey, setSummaryKey] = useState(null);
   const termFilter = ACADEMIC_TERM ?? "";
   const selectedTerms = filters.values(termFilter);
   const academicTerm = selectedTerms?.length === 1 ? selectedTerms[0] : undefined;
-  const activity = useQuery({ query: "campus_map_activity", givens: { ACADEMIC_TERM: termFilter, SUBJECT, COURSE, BUILDING } });
+  const activity = useQuery({ query: "campus_map_activity", givens: { ACADEMIC_TERM: termFilter, SUBJECT, COURSE, BUILDING: effectiveBuilding } });
   const directory = useQuery({ query: "campus_map_building_directory" });
   const locations = useMemo(() => resolveLocations(directory.rows, activity.rows), [directory.rows, activity.rows]);
   const mapped = directory.loading || directory.error ? [] :
     locations.filter(location => location.map_x != null && location.map_y != null && location.sections > 0);
   const unmapped = locations.filter(location => (location.map_x == null || location.map_y == null) && location.sections > 0);
-  const requested = filters.values(BUILDING ?? "");
-  const selectedLocations = !BUILDING ? [] : locations.filter(location => requested
+  const requested = filters.values(effectiveBuilding ?? "");
+  const selectedLocations = !effectiveBuilding ? [] : locations.filter(location => requested
     ? requested.some(name => location.names.includes(name) || location.descriptions.has(name))
     : location.sections > 0);
   const selected = selectedLocations.find(location => location.key === summaryKey) ?? selectedLocations[0];
-  const selectedKeys = new Set(selectedLocations.map(location => location.key));
+  const selectedKeys = new Set(mapBuilding && summaryKey ? [summaryKey] : []);
   const drillScope = { academicTerm, subject: SUBJECT, course: COURSE, dashboards };
 
   function choose(location) {
     const aliases = location.names.length ? location.names : [...location.descriptions].filter(Boolean);
     if (!aliases.length) return;
     setSummaryKey(location.key);
-    building.set(filters.oneOf(...aliases));
+    setMapBuilding(filters.oneOf(...aliases));
+  }
+
+  function clearMapSelection() {
+    setMapBuilding("");
+    setSummaryKey(null);
   }
 
   return <main className="campus-map">
@@ -326,9 +342,11 @@ export default function CampusMap({ dashboard, dashboards = [], givens }) {
     </header>
     <div className="campus-map-controls"><Controls>
       <AcademicTermSelect />
-      <Given name="SUBJECT" /><DependentSelect name="COURSE" parent="SUBJECT" query="dependent_course_options" /><Given name="BUILDING" />
-    </Controls></div>
-    <CampusMapView points={mapped} selectedKeys={selectedKeys} onPick={choose} drillScope={drillScope}
+      <GivenMultiSelect name="SUBJECT" /><DependentSelect name="COURSE" parent="SUBJECT" query="dependent_course_options" /><GivenMultiSelect name="BUILDING" onChange={clearMapSelection} />
+    </Controls>
+      <p>Hover over a building to view scheduling information. Click a building to access drill-down options.</p>
+    </div>
+    <CampusMapView points={mapped} selectedKeys={selectedKeys} onPick={choose} onEmpty={clearMapSelection} resetKey={BUILDING} drillScope={drillScope}
       loading={activity.loading || directory.loading} error={activity.error || directory.error} />
     <BuildingSummary locations={selectedLocations} selected={selected} setSelected={setSummaryKey}
       {...drillScope} unavailable={activity.loading || activity.error} />
