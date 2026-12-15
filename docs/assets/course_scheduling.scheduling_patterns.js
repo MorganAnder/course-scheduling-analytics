@@ -1,5 +1,5 @@
 globalThis.process||={env:{},platform:'browser',versions:{},argv:[],cwd:()=>'/'};
-import{a as J,b as V,c as K}from"./chunk-F75NSBVD.js";import{a as U,b as te,c as B,d as H,f as z,g as N,l as G,o as X,p as Q}from"./chunk-2RAKJBLI.js";var $=U(te());var e=U(H()),k=new Intl.NumberFormat("en-US"),se=new Intl.NumberFormat("en-US",{maximumFractionDigits:1}),w=new Intl.NumberFormat("en-US",{style:"percent",maximumFractionDigits:1}),g=(t,n=k)=>t==null?"\u2014":n.format(t),P=30,I=25,T=5,ne=`
+import{a as J,b as V,c as K}from"./chunk-KLLA3NFB.js";import{a as U,b as te,c as B,d as H,f as z,g as N,l as G,o as X,p as Q}from"./chunk-2RAKJBLI.js";var $=U(te());var e=U(H()),k=new Intl.NumberFormat("en-US"),se=new Intl.NumberFormat("en-US",{maximumFractionDigits:1}),w=new Intl.NumberFormat("en-US",{style:"percent",maximumFractionDigits:1}),g=(t,n=k)=>t==null?"\u2014":n.format(t),P=30,I=25,T=5,ne=`
   html:has(.patterns), body:has(.patterns) { background: #041E42; }
   .patterns {
     --dash-accent: #041E42;

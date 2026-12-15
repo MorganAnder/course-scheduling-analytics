@@ -1,5 +1,5 @@
 globalThis.process||={env:{},platform:'browser',versions:{},argv:[],cwd:()=>'/'};
-import{a as Z}from"./chunk-5DGGCFLN.js";import{a as Q,c as Y}from"./chunk-F75NSBVD.js";import{a as F,b as de,c as _,d as j,f as L,g as v,k as K,l as J,m as q,n as B,o as X,p as ee}from"./chunk-2RAKJBLI.js";var h=F(de());var e=F(j()),k="#041E42",te={Fall:k,Spring:"#517493",Summer:"#C8102E"},x=new Intl.NumberFormat("en-US",{maximumFractionDigits:1}),N=new Intl.NumberFormat("en-US",{style:"percent",maximumFractionDigits:2}),ie=(t,a=x)=>t==null?"\u2014":a.format(t),ce=`
+import{a as Z}from"./chunk-5DGGCFLN.js";import{a as Q,c as Y}from"./chunk-KLLA3NFB.js";import{a as F,b as de,c as _,d as j,f as L,g as v,k as K,l as J,m as q,n as B,o as X,p as ee}from"./chunk-2RAKJBLI.js";var h=F(de());var e=F(j()),k="#041E42",te={Fall:k,Spring:"#517493",Summer:"#C8102E"},x=new Intl.NumberFormat("en-US",{maximumFractionDigits:1}),N=new Intl.NumberFormat("en-US",{style:"percent",maximumFractionDigits:2}),ie=(t,a=x)=>t==null?"\u2014":a.format(t),ce=`
   html:has(.classroom-use), body:has(.classroom-use) { background: #041E42; }
   .classroom-use {
     --dash-accent: #041E42;

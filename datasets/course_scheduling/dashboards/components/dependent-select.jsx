@@ -3,11 +3,23 @@ import { Field, filters, runData, useGiven, useOptions } from "@malloyyo/dashboa
 
 const control = { position: "relative", width: "min(250px, 100%)", minWidth: 180, fontSize: 13 };
 const chip = { display: "inline-flex", alignItems: "center", gap: 3, borderRadius: 4,
-  padding: "1px 3px 1px 7px", background: "var(--dash-chip-bg, #eef2ff)" };
+  padding: "1px 3px 1px 7px" };
 const action = { border: 0, background: "none", color: "inherit", cursor: "pointer", font: "inherit" };
 const list = { position: "absolute", top: "100%", zIndex: 100, width: "100%", maxHeight: 210,
   overflowY: "auto", background: "var(--dash-control-bg, white)", border: "1px solid var(--dash-border, #cad4e0)",
   borderRadius: 4, boxShadow: "0 2px 6px #0002", margin: 0, padding: 3, listStyle: "none" };
+
+const selectionStyles = `
+  .searchable-multi-select-chip,
+  .searchable-multi-select-option[aria-pressed="true"] {
+    background-color: #DCE8F5;
+    color: #041E42;
+  }
+  .searchable-multi-select-chip:hover,
+  .searchable-multi-select-option[aria-pressed="true"]:hover {
+    background-color: #C5D9EE;
+  }
+`;
 
 export function SearchableMultiSelect({ label, options, values, onChange, loading = false, failed = false }) {
   const id = useId();
@@ -32,6 +44,7 @@ export function SearchableMultiSelect({ label, options, values, onChange, loadin
       setOpen(false);
     }
   }}>
+    <style>{selectionStyles}</style>
     <Field label={label}>
       <input ref={input} aria-label={label} type="search" value={search}
         style={{ width: "100%", padding: "4px 7px", borderRadius: 6, font: "inherit", color: "inherit",
@@ -48,7 +61,7 @@ export function SearchableMultiSelect({ label, options, values, onChange, loadin
         }} />
     </Field>
     {!!values.length && <div style={{ display: "flex", flexWrap: "wrap", gap: 3, marginTop: 3 }}>
-      {values.map(value => <span key={value} style={chip}>{value}
+      {values.map(value => <span key={value} className="searchable-multi-select-chip" style={chip}>{value}
         <button type="button" style={action} aria-label={`Remove ${value}`}
           onClick={() => onChange(values.filter(option => option !== value))}>×</button>
       </span>)}
@@ -60,8 +73,8 @@ export function SearchableMultiSelect({ label, options, values, onChange, loadin
       {loading || failed || !matches.length ? <li role="status" style={{ padding: 4 }}>
         {failed ? "Options unavailable" : loading ? "Loading options…" : "No matching options"}
       </li> : matches.slice(0, 50).map(option => <li key={option}>
-        <button type="button" aria-pressed={selected.has(option)} style={{ ...action, textAlign: "left", width: "100%",
-          padding: "3px 6px", background: selected.has(option) ? "var(--dash-chip-bg, #eef2ff)" : undefined }}
+        <button type="button" className="searchable-multi-select-option" aria-pressed={selected.has(option)}
+          style={{ ...action, background: undefined, textAlign: "left", width: "100%", padding: "3px 6px" }}
           onClick={() => {
             input.current?.focus();
             toggle(option);
