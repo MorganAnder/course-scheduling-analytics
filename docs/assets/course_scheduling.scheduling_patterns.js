@@ -1,5 +1,5 @@
 globalThis.process||={env:{},platform:'browser',versions:{},argv:[],cwd:()=>'/'};
-import{a as O,b as j,c as R,d as U,e as B,f as k,h as z,i as F,l as M,m as H}from"./chunk-MCBBZW7W.js";var S=O(j());var e=O(U()),N=new Intl.NumberFormat("en-US"),G=new Intl.NumberFormat("en-US",{maximumFractionDigits:1}),T=new Intl.NumberFormat("en-US",{style:"percent",maximumFractionDigits:1}),b=(t,p=N)=>t==null?"\u2014":p.format(t),w=30,E=25,J=`
+import{a as O,b as j,c as R,d as U,e as B,f as k,j as z,k as F,n as M,o as H}from"./chunk-K2DACNQG.js";var S=O(j());var e=O(U()),N=new Intl.NumberFormat("en-US"),G=new Intl.NumberFormat("en-US",{maximumFractionDigits:1}),T=new Intl.NumberFormat("en-US",{style:"percent",maximumFractionDigits:1}),b=(t,p=N)=>t==null?"\u2014":p.format(t),w=30,E=25,J=`
   html:has(.patterns), body:has(.patterns) { background: #041E42; }
   .patterns {
     --dash-accent: #041E42;

@@ -1,0 +1,19 @@
+##" Historical consistency counts from preprocessing/materialize_scheduling_patterns.py.
+##" The computational reference is scheduling_patterns.malloy.
+
+#(agent) Rows represent distinct course, subject, and assignment patterns in active sections.
+#(agent) Eligible counts span a course's historical records for the relevant pattern type.
+#(agent) Classroom and building patterns share the on-campus classroom eligibility rule.
+#(agent) Compare exact counts to classify fully consistent patterns.
+#(agent) A section or term can match multiple patterns. Do not sum rates across patterns.
+#" Matched and eligible section and term counts for five scheduling pattern types.
+source: materialized_course_patterns is duckdb.table(
+    'datasets/course_scheduling/analytical/course_pattern_consistency.parquet'
+) extend {
+    public dimension:
+        #" Share of a course's eligible academic terms matching this pattern.
+        term_rate is matching_terms / nullif(eligible_terms, 0)
+
+        #" Share of a course's eligible sections matching this pattern.
+        section_rate is matching_sections / nullif(eligible_sections, 0)
+}

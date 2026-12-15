@@ -1,7 +1,7 @@
 ##! experimental.givens
 ##" Shared dashboard filters for Gonzaga University Course Scheduling Analytics.
 
-import "index.malloy"
+import { scheduling } from "scheduling.malloy"
 
 given:
     #" Calendar year from scheduling.calendar_year. Match its string cast for the multi-select.
@@ -46,8 +46,14 @@ query: calendar_year_options is scheduling -> {
     order_by: calendar_year_label desc
 }
 
-#" Academic term labels in descending term-code order. Keep the snapshot default in sync when refreshing the data.
-query: academic_term_options is academic_terms -> {
+#" Terms with at least one active section with valid dates, in descending term-code order.
+#" Availability and the calendar are unnecessary when listing labels.
+query: academic_term_options is scheduling -> {
+    where:
+        is_active,
+        start_date is not null,
+        end_date is not null,
+        end_date >= start_date
     group_by: academic_term, term_code
     order_by: term_code desc
 }

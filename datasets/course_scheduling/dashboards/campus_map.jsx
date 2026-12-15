@@ -1,6 +1,7 @@
 import React, { useMemo, useRef, useState } from "react";
-import { Controls, Given, Select, filters, useGiven, useQuery } from "@malloyyo/dashboard";
+import { Controls, Given, filters, useGiven, useQuery } from "@malloyyo/dashboard";
 import { DashboardLink, DashboardNavigation } from "./components/dashboard-navigation.jsx";
+import { AcademicTermSelect } from "./components/academic-term-select.jsx";
 import { campusMapImage } from "./components/campus-map-image.js";
 
 const mapWidth = 5772;
@@ -254,7 +255,6 @@ export default function CampusMap({ dashboard, dashboards = [], givens }) {
   const termFilter = ACADEMIC_TERM || term.spec?.default;
   const selectedTerms = filters.values(termFilter ?? "");
   const academicTerm = selectedTerms?.length === 1 ? selectedTerms[0] : undefined;
-  const terms = useQuery({ query: "academic_term_options" });
   const activity = useQuery({ query: "campus_map_activity", givens: { ACADEMIC_TERM: termFilter, SUBJECT, COURSE, BUILDING } });
   const directory = useQuery({ query: "campus_map_building_directory" });
   const locations = useMemo(() => resolveLocations(directory.rows, activity.rows), [directory.rows, activity.rows]);
@@ -267,9 +267,6 @@ export default function CampusMap({ dashboard, dashboards = [], givens }) {
     : location.sections > 0);
   const selected = selectedLocations.find(location => location.key === summaryKey) ?? selectedLocations[0];
   const selectedKeys = new Set(selectedLocations.map(location => location.key));
-  const termChoices = terms.rows.length
-    ? terms.rows.map(row => ({ value: filters.oneOf(row.academic_term), text: row.academic_term }))
-    : academicTerm ? [{ value: termFilter, text: academicTerm }] : [];
 
   function choose(location) {
     const aliases = location.names.length ? location.names : [...location.descriptions].filter(Boolean);
@@ -286,7 +283,7 @@ export default function CampusMap({ dashboard, dashboards = [], givens }) {
       <p>Explore Course Scheduling Across Campus</p>
     </header>
     <div className="campus-map-controls"><Controls>
-      <Select given="ACADEMIC_TERM" options={termChoices} />
+      <AcademicTermSelect />
       <Given name="SUBJECT" /><Given name="COURSE" /><Given name="BUILDING" />
     </Controls></div>
     <CampusMapView points={mapped} selectedKeys={selectedKeys} onPick={choose}

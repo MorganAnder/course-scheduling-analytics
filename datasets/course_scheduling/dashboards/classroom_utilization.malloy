@@ -1,7 +1,8 @@
 ##! experimental.givens
 ## artifact { title="Classroom Utilization" tiles=["utilization_snapshot_kpis", "utilization_history"] }
 import "../givens.malloy"
-import { classroom_utilization, room_reservation_overlaps } from "../room_utilization.malloy"
+import { classroom_utilization } from "../materialized_room_utilization.malloy"
+import { classroom_hourly_utilization } from "../materialized_room_hourly.malloy"
 import { scheduling } from "../scheduling.malloy"
 
 source: utilization_rooms is classroom_utilization extend {
@@ -60,36 +61,12 @@ query: utilization_buildings is utilization_snapshot -> {
     order_by: total_available_standard_hours desc, building asc
 }
 
-// The overlap model supplies each interval's uncovered start. Slice the remaining
-// interval at clock-hour boundaries before summing across rooms and dates.
-query: adjusted_room_intervals is room_reservation_overlaps -> {
-    where: adjusted_reserved_minutes > 0
-    select:
-        academic_term, location_name, meeting_room, scheduled_meeting_date,
-        adjusted_start_minute, meeting_end_minute
-}
-
-source: utilization_hour_slices is duckdb.sql("""
-    SELECT
-        academic_term,
-        location_name,
-        meeting_room,
-        isodow(scheduled_meeting_date) AS weekday,
-        hour AS hour_index,
-        least(meeting_end_minute, (hour + 1) * 60)
-            - greatest(adjusted_start_minute, hour * 60) AS reserved_minutes
-    FROM %{adjusted_room_intervals}
-    CROSS JOIN range(0, 24) AS hours(hour)
-    WHERE adjusted_start_minute < (hour + 1) * 60
-        AND meeting_end_minute > hour * 60
-""")
-
-query: utilization_heatmap is utilization_hour_slices -> {
+query: utilization_heatmap is classroom_hourly_utilization -> {
     where:
         academic_term ~ $ACADEMIC_TERM,
         location_name ~ $BUILDING,
         meeting_room ~ $CLASSROOM
     group_by: weekday, hour_index
-    aggregate: reserved_hours is sum(reserved_minutes) / 60.0
+    aggregate: reserved_hours is total_reserved_hours
     order_by: weekday asc, hour_index asc
 }

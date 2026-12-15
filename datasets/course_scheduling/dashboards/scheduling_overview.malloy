@@ -1,50 +1,53 @@
 ##! experimental.givens
 ## artifact { title="Scheduling Overview" tiles=["overview_kpis", "overview_courses"] }
 import "../givens.malloy"
+import { scheduling } from "../scheduling.malloy"
 
-import { scheduling, section_capacity_summary, classroom_utilization } from "../index.malloy"
-// A location is an eligibility filter on meeting records. Collapse the matching
-// meetings before joining the capacity model, which resolves conflicts across
-// every meeting for each section.
+import { materialized_section_location_eligibility } from "../materialized_section_locations.malloy"
+import { classroom_utilization } from "../materialized_room_utilization.malloy"
+
+// Match the filters against the same location tuple. Collapse matching tuples
+// back to section grain before averaging capacity or counting section status.
 source: overview_sections is (
-    scheduling -> {
+    materialized_section_location_eligibility -> {
         where:
-            calendar_year::string ~ $CALENDAR_YEAR,
-            academic_season ~ $ACADEMIC_SEASON,
-            subject_description ~ $SUBJECT,
-            course_identifier ~ $COURSE,
+            section_year::string ~ $CALENDAR_YEAR,
+            section_season ~ $ACADEMIC_SEASON,
+            section_subject ~ $SUBJECT,
+            section_course ~ $COURSE,
             location_name ~ $BUILDING,
             building_room ~ $CLASSROOM,
             location_category ~ $LOCATION_CATEGORY
         group_by:
-            section_id, term_code, calendar_year, academic_season
-            semester is academic_term
-            subject is subject_description
-            course_id is course_identifier
+            section_id, resolved_capacity, is_active_section
+            term_code is section_term_code
+            calendar_year is section_year
+            academic_season is section_season
+            semester is section_term
+            subject is section_subject
+            course_id is section_course
         aggregate:
-            active_matches is total_active_records
-            cancelled_matches is total_cancelled_records
+            active_matches is count() { where: location_has_active_records }
+            cancelled_matches is count() { where: location_has_cancelled_records }
     }
 ) extend {
-    join_one: capacity is section_capacity_summary on section_id = capacity.section_id
-
     dimension:
         drill_semester is semester
         # drill { to=self given=SUBJECT }
         drill_subject is subject
         # drill { to=self given=CAPACITY_BUCKET }
         capacity_bucket is
-            pick null when not capacity.is_active_section or capacity.resolved_capacity is null
-                or capacity.resolved_capacity < 0
-            pick 'Zero' when capacity.resolved_capacity = 0
-            pick '1–15' when capacity.resolved_capacity <= 15
-            pick '16–30' when capacity.resolved_capacity <= 30
-            pick '31–50' when capacity.resolved_capacity <= 50
-            pick '51–100' when capacity.resolved_capacity <= 100
+            pick null when not is_active_section or resolved_capacity is null
+                or resolved_capacity < 0
+            pick 'Zero' when resolved_capacity = 0
+            pick '1–15' when resolved_capacity <= 15
+            pick '16–30' when resolved_capacity <= 30
+            pick '31–50' when resolved_capacity <= 50
+            pick '51–100' when resolved_capacity <= 100
             else '101+'
         eligible_capacity is
-            pick capacity.resolved_capacity when capacity_bucket is not null
-                and ($INCLUDE_ZERO_CAPACITY or capacity.resolved_capacity > 0)
+            pick resolved_capacity when capacity_bucket is not null
+                and ($INCLUDE_ZERO_CAPACITY or resolved_capacity > 0)
             else null
 
     measure:

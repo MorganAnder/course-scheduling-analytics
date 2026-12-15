@@ -1,0 +1,81 @@
+##" Section-level capacity and status resolved by preprocessing/materialize_section_capacity.py.
+##" The computational reference remains section_capacity.malloy.
+
+#(agent) Resolve capacity across the full section before filtering meeting locations.
+#(agent) Exclude conflicts, missing capacity, and negative capacity from capacity aggregates.
+#(agent) Keep record-derived active and cancelled flags distinct from resolved capacity eligibility.
+#(agent) A section can match multiple locations. Collapse matching locations before aggregating capacity.
+#" One row per historical section with resolved capacity, status, independent of location.
+source: materialized_section_capacity is duckdb.table(
+    'datasets/course_scheduling/analytical/resolved_section_capacity.parquet'
+) extend {
+    primary_key: section_id
+
+    measure:
+        total_distinct_sections is count()
+
+        total_active_sections is count() {
+            where: is_active_section
+        }
+
+        capacity_conflict_sections is count() {
+            where: has_capacity_conflict
+        }
+
+        status_conflict_sections is count() {
+            where: has_status_conflict
+        }
+
+        active_zero_capacity_sections is count() {
+            where: is_active_section
+                and capacity_classification = 'Zero'
+        }
+
+        active_positive_capacity_sections is count() {
+            where: is_active_section
+                and capacity_classification = 'Positive'
+        }
+
+        active_missing_capacity_sections is count() {
+            where: is_active_section
+                and capacity_classification = 'Missing'
+        }
+
+        active_valid_capacity_sections is count() {
+            where: is_active_section
+                and resolved_capacity >= 0
+        }
+
+        #" Total scheduled capacity across valid active sections.
+        total_active_section_capacity is sum(resolved_capacity) {
+            where: is_active_section
+                and resolved_capacity >= 0
+        }
+
+        #" Average capacity per active section, including zero capacities.
+        average_active_section_capacity is avg(resolved_capacity) {
+            where: is_active_section
+                and resolved_capacity >= 0
+        }
+
+        #" Average capacity per active section, excluding zero capacities.
+        average_positive_section_capacity is avg(resolved_capacity) {
+            where: is_active_section
+                and resolved_capacity > 0
+        }
+
+        minimum_active_section_capacity is min(resolved_capacity) {
+            where: is_active_section
+                and resolved_capacity >= 0
+        }
+
+        maximum_active_section_capacity is max(resolved_capacity) {
+            where: is_active_section
+                and resolved_capacity >= 0
+        }
+
+        #" Proportion of valid active section capacities equal to zero.
+        zero_capacity_section_rate is
+            active_zero_capacity_sections
+            / nullif(active_valid_capacity_sections, 0)
+}

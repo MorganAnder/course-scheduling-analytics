@@ -1,0 +1,10 @@
+##" Materialized hourly classroom reservations for the demand heatmap.
+
+#(agent) Hourly buckets represent overlap-adjusted reserved time, including partial hours.
+#(agent) Apply classroom, building, and term filters before summing reserved hours.
+#" Observed reservation buckets by classroom, term, ISO weekday and clock hour.
+source: classroom_hourly_utilization is duckdb.table('datasets/course_scheduling/analytical/classroom_hourly_utilization.parquet') extend {
+    public measure:
+        #" Total overlap-adjusted hours within the selected weekday/hour buckets.
+        total_reserved_hours is sum(reserved_minutes) / 60.0
+}

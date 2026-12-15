@@ -1,0 +1,32 @@
+##" Materialized location eligibility and section facts for dashboard queries.
+
+#(agent) Multiple rows can belong to one section. Filter against a single location tuple.
+#(agent) Collapse matching rows to section grain before aggregating capacity.
+#(agent) The location status flags refer to records at that tuple. Unprefixed status flags cover the entire section.
+#" One row per section and distinct location tuple, with pre-resolved full-section facts.
+source: materialized_section_location_eligibility is duckdb.table(
+    'datasets/course_scheduling/analytical/section_location_eligibility.parquet'
+) extend {
+    public measure:
+        active_sections is count(section_id) { where: has_active_records }
+        active_unique_courses is count(section_course) { where: has_active_records }
+        cancelled_sections is count(section_id) { where: has_cancelled_records }
+        cancellation_rate is cancelled_sections / nullif(count(section_id), 0)
+
+        #" Distinct campus rooms associated with at least one active record at that location.
+        active_campus_rooms is count(building_room) {
+            where: location_has_active_records, location_category = 'On Campus'
+        }
+}
+
+#" Canonical fact rows for reports that do not filter by location.
+source: dashboard_section_capacity is materialized_section_location_eligibility extend {
+    primary_key: section_id
+    where: is_section_row
+
+    public measure:
+        #" Average valid resolved capacity per active section, including zero.
+        average_active_section_capacity is avg(resolved_capacity) {
+            where: is_active_section, resolved_capacity >= 0
+        }
+}

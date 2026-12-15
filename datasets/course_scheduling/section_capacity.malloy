@@ -1,0 +1,138 @@
+##" Validated section-level capacity calculations.
+
+import { scheduling } from 'scheduling.malloy'
+
+#(agent) This source contains one record per distinct section.
+#(agent) Use this source instead of record-level capacity averages.
+#(agent) Include zero-capacity sections by default.
+#(agent) Allow users to exclude zero-capacity sections from capacity analysis.
+#(agent) Exclude missing, conflicting, and negative capacities from capacity averages.
+#(agent) Exclude sections with conflicting statuses from active capacity calculations.
+#(agent) Scheduled capacity does not represent actual student enrollment.
+#(agent) Scheduled capacity does not represent physical classroom seating capacity.
+#(agent) Known capacity conflicts exist for UNIV-140 in Fall 2021 and Fall 2022.
+#(agent) The Fall 2022 UNIV-140 section also contains conflicting section statuses.
+#" Section-level capacity analysis with duplicate weighting removed
+#" and explicit data-quality classifications.
+
+source: section_capacity_summary is (
+    scheduling -> {
+
+        group_by:
+            section_id
+
+        aggregate:
+            section_term_code is min(term_code)
+            section_year is min(academic_year)
+            section_season is min(academic_season)
+            section_term is min(academic_term)
+            section_subject is min(course_subject)
+            section_course is min(course_identifier)
+            resolved_section_status is min(section_status)
+
+            section_record_count is count()
+
+            distinct_section_statuses is count(section_status)
+
+            distinct_capacity_values is count(section_capacity)
+
+            minimum_capacity is min(section_capacity)
+
+            maximum_capacity is max(section_capacity)
+    }
+) extend {
+
+    primary_key: section_id
+
+    dimension:
+        has_capacity_conflict is
+            distinct_capacity_values > 1
+
+        has_status_conflict is
+            distinct_section_statuses > 1
+
+        resolved_capacity is
+            pick minimum_capacity
+                when distinct_capacity_values = 1
+            else null
+
+        capacity_classification is
+            pick 'Conflicting' when has_capacity_conflict
+            pick 'Missing' when resolved_capacity is null
+            pick 'Zero' when resolved_capacity = 0
+            pick 'Positive' when resolved_capacity > 0
+            else 'Invalid'
+
+        is_active_section is
+            resolved_section_status = 'Active'
+            and not has_status_conflict
+
+    measure:
+        total_distinct_sections is count()
+
+        total_active_sections is count() {
+            where: is_active_section
+        }
+
+        capacity_conflict_sections is count() {
+            where: has_capacity_conflict
+        }
+
+        status_conflict_sections is count() {
+            where: has_status_conflict
+        }
+
+        active_zero_capacity_sections is count() {
+            where: is_active_section
+                and capacity_classification = 'Zero'
+        }
+
+        active_positive_capacity_sections is count() {
+            where: is_active_section
+                and capacity_classification = 'Positive'
+        }
+
+        active_missing_capacity_sections is count() {
+            where: is_active_section
+                and capacity_classification = 'Missing'
+        }
+
+        active_valid_capacity_sections is count() {
+            where: is_active_section
+                and resolved_capacity >= 0
+        }
+
+        #" Total scheduled capacity across valid active sections.
+        total_active_section_capacity is sum(resolved_capacity) {
+            where: is_active_section
+                and resolved_capacity >= 0
+        }
+
+        #" Average capacity per active section, including zero capacities.
+        average_active_section_capacity is avg(resolved_capacity) {
+            where: is_active_section
+                and resolved_capacity >= 0
+        }
+
+        #" Average capacity per active section, excluding zero capacities.
+        average_positive_section_capacity is avg(resolved_capacity) {
+            where: is_active_section
+                and resolved_capacity > 0
+        }
+
+        minimum_active_section_capacity is min(resolved_capacity) {
+            where: is_active_section
+                and resolved_capacity >= 0
+        }
+
+        maximum_active_section_capacity is max(resolved_capacity) {
+            where: is_active_section
+                and resolved_capacity >= 0
+        }
+
+        #" Proportion of valid active section capacities equal to zero.
+        zero_capacity_section_rate is
+            active_zero_capacity_sections
+            / nullif(active_valid_capacity_sections, 0)
+
+}

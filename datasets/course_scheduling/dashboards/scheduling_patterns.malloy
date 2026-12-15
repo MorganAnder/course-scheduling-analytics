@@ -1,10 +1,8 @@
 ##! experimental.givens
 ## artifact { title="Scheduling Patterns" tiles=["patterns_kpis", "patterns_rooms_ranked"] }
 import "../givens.malloy"
-import {
-    course_scheduling_patterns, course_room_consistency, course_building_consistency,
-    course_day_consistency, course_time_consistency, course_schedule_consistency, scheduling
-} from "../index.malloy"
+import { materialized_course_patterns } from "../materialized_scheduling_patterns.malloy"
+import { scheduling } from "../scheduling.malloy"
 
 given:
     # label="Section-Based Consistency"
@@ -23,10 +21,15 @@ given:
     PERFECT_ASC :: boolean is true
     PERFECT_SEARCH :: filter<string> is f''
 
-source: patterns_offerings is course_scheduling_patterns extend {
+source: patterns_offerings is scheduling extend {
     where:
+        is_active,
         course_identifier ~ $COURSE,
         course_subject ~ $SUBJECT
+
+    measure:
+        terms_offered is count(term_code)
+        average_sections_per_term is active_sections / nullif(terms_offered, 0)
 
     view: by_course is {
         where: course_identifier is not null
@@ -50,23 +53,18 @@ query: patterns_offering_frequency is patterns_offerings -> by_course + {
     limit: 15
 }
 
-source: patterns_rooms is course_room_consistency extend {
+source: patterns_rooms is materialized_course_patterns extend {
     where:
+        pattern_type = 'classroom',
         course_identifier ~ $COURSE,
         course_subject ~ $SUBJECT
     dimension:
-        eligible_terms is course_totals.total_classroom_terms
-        eligible_sections is course_totals.total_classroom_sections
-        matching_terms is room_terms_offered
-        matching_sections is room_sections_offered
-        term_rate is room_term_consistency_rate
-        section_rate is room_section_consistency_rate
         selected_rate is pick section_rate when $PATTERNS_BY_SECTION else term_rate
         selected_matches is pick matching_sections when $PATTERNS_BY_SECTION else matching_terms
 
     view: by_consistency is {
         select:
-            course is course_identifier, classroom is scheduling_room, building is scheduling_building
+            course is course_identifier, classroom, building
             eligible_terms, eligible_sections, matching_terms, matching_sections,
             term_rate, section_rate, selected_rate, selected_matches
         order_by: selected_rate desc, selected_matches desc, course asc, classroom asc, building asc
@@ -80,23 +78,18 @@ query: patterns_rooms_ranked is patterns_rooms -> by_consistency + {
     limit: 15
 }
 
-source: patterns_buildings is course_building_consistency extend {
+source: patterns_buildings is materialized_course_patterns extend {
     where:
+        pattern_type = 'building',
         course_identifier ~ $COURSE,
         course_subject ~ $SUBJECT
     dimension:
-        eligible_terms is course_totals.total_classroom_terms
-        eligible_sections is course_totals.total_classroom_sections
-        matching_terms is building_terms_offered
-        matching_sections is building_sections_offered
-        term_rate is building_term_consistency_rate
-        section_rate is building_section_consistency_rate
         selected_rate is pick section_rate when $PATTERNS_BY_SECTION else term_rate
         selected_matches is pick matching_sections when $PATTERNS_BY_SECTION else matching_terms
 
     view: by_consistency is {
         select:
-            course is course_identifier, building is scheduling_building
+            course is course_identifier, building
             eligible_terms, eligible_sections, matching_terms, matching_sections,
             term_rate, section_rate, selected_rate, selected_matches
         order_by: selected_rate desc, selected_matches desc, course asc, building asc
@@ -110,22 +103,21 @@ query: patterns_buildings_ranked is patterns_buildings -> by_consistency + {
     limit: 15
 }
 
-source: patterns_days is course_day_consistency extend {
+source: patterns_days is materialized_course_patterns extend {
     where:
+        pattern_type = 'day',
         course_identifier ~ $COURSE,
         course_subject ~ $SUBJECT,
         $PATTERNS_EXACT_COURSE or eligible_terms >= 5
     dimension:
-        eligible_terms is day_totals.total_day_terms
-        eligible_sections is day_totals.total_day_sections
         selected_eligible is pick eligible_sections when $PATTERNS_BY_SECTION else eligible_terms
-        selected_matches is pick day_sections_offered when $PATTERNS_BY_SECTION else day_terms_offered
-        selected_rate is pick day_section_consistency_rate when $PATTERNS_BY_SECTION else day_term_consistency_rate
+        selected_matches is pick matching_sections when $PATTERNS_BY_SECTION else matching_terms
+        selected_rate is pick section_rate when $PATTERNS_BY_SECTION else term_rate
         is_perfect is selected_matches = selected_eligible
-        search_text is lower(concat(course_identifier, ' ', scheduling_days))
+        search_text is lower(concat(course_identifier, ' ', meeting_days))
         sort_text is
             pick course_identifier when $PERFECT_SORT = 'course'
-            pick scheduling_days when $PERFECT_SORT = 'meeting_days'
+            pick meeting_days when $PERFECT_SORT = 'meeting_days'
             else null
         sort_number is
             pick selected_matches when $PERFECT_SORT = 'selected_matches'
@@ -135,7 +127,7 @@ source: patterns_days is course_day_consistency extend {
 
     view: variable is {
         where: selected_eligible > 0, selected_matches < selected_eligible
-        select: course is course_identifier, meeting_days is scheduling_days, selected_matches, selected_eligible, selected_rate
+        select: course is course_identifier, meeting_days, selected_matches, selected_eligible, selected_rate
         calculate: position is row_number()
         order_by: selected_rate desc, selected_matches desc, course asc, meeting_days asc
     }
@@ -159,7 +151,7 @@ source: patterns_days_perfect_rows is (
     patterns_days -> {
         where: selected_eligible > 0, is_perfect, search_text ~ $PERFECT_SEARCH
         select:
-            course is course_identifier, meeting_days is scheduling_days
+            course is course_identifier, meeting_days
             selected_matches, selected_eligible, selected_rate
             text_asc is pick sort_text when $PERFECT_ASC else null
             text_desc is pick sort_text when not $PERFECT_ASC else null
@@ -179,23 +171,22 @@ query: patterns_days_perfect is patterns_days_perfect_rows -> {
     limit: 26
 }
 
-source: patterns_times is course_time_consistency extend {
+source: patterns_times is materialized_course_patterns extend {
     where:
+        pattern_type = 'time',
         course_identifier ~ $COURSE,
         course_subject ~ $SUBJECT,
         $PATTERNS_EXACT_COURSE or eligible_terms >= 5
     dimension:
-        eligible_terms is time_totals.total_timed_terms
-        eligible_sections is time_totals.total_timed_sections
         selected_eligible is pick eligible_sections when $PATTERNS_BY_SECTION else eligible_terms
-        selected_matches is pick time_sections_offered when $PATTERNS_BY_SECTION else time_terms_offered
-        selected_rate is pick time_section_consistency_rate when $PATTERNS_BY_SECTION else time_term_consistency_rate
+        selected_matches is pick matching_sections when $PATTERNS_BY_SECTION else matching_terms
+        selected_rate is pick section_rate when $PATTERNS_BY_SECTION else term_rate
         is_perfect is selected_matches = selected_eligible
-        search_text is lower(concat(course_identifier, ' ', scheduling_start_time, ' ', scheduling_end_time))
+        search_text is lower(concat(course_identifier, ' ', start_time, ' ', end_time))
         sort_text is
             pick course_identifier when $PERFECT_SORT = 'course'
-            pick scheduling_start_time when $PERFECT_SORT = 'start_time'
-            pick scheduling_end_time when $PERFECT_SORT = 'end_time'
+            pick start_time when $PERFECT_SORT = 'start_time'
+            pick end_time when $PERFECT_SORT = 'end_time'
             else null
         sort_number is
             pick selected_matches when $PERFECT_SORT = 'selected_matches'
@@ -205,7 +196,7 @@ source: patterns_times is course_time_consistency extend {
 
     view: variable is {
         where: selected_eligible > 0, selected_matches < selected_eligible
-        select: course is course_identifier, start_time is scheduling_start_time, end_time is scheduling_end_time, selected_matches, selected_eligible, selected_rate
+        select: course is course_identifier, start_time, end_time, selected_matches, selected_eligible, selected_rate
         calculate: position is row_number()
         order_by: selected_rate desc, selected_matches desc, course asc, start_time asc, end_time asc
     }
@@ -229,7 +220,7 @@ source: patterns_times_perfect_rows is (
     patterns_times -> {
         where: selected_eligible > 0, is_perfect, search_text ~ $PERFECT_SEARCH
         select:
-            course is course_identifier, start_time is scheduling_start_time, end_time is scheduling_end_time
+            course is course_identifier, start_time, end_time
             selected_matches, selected_eligible, selected_rate
             text_asc is pick sort_text when $PERFECT_ASC else null
             text_desc is pick sort_text when not $PERFECT_ASC else null
@@ -249,26 +240,27 @@ query: patterns_times_perfect is patterns_times_perfect_rows -> {
     limit: 26
 }
 
-source: patterns_combined_source is course_schedule_consistency extend {
+source: patterns_combined_source is materialized_course_patterns extend {
     where:
+        pattern_type = 'combined',
         course_identifier ~ $COURSE,
         course_subject ~ $SUBJECT
     dimension:
-        selected_rate is pick schedule_section_consistency_rate when $PATTERNS_BY_SECTION
-            else schedule_term_consistency_rate
+        selected_rate is pick section_rate when $PATTERNS_BY_SECTION
+            else term_rate
         sort_number is
-            pick schedule_terms_offered when $COMBINED_SORT = 'matching_terms'
-            pick schedule_sections_offered when $COMBINED_SORT = 'matching_sections'
-            pick schedule_term_consistency_rate when $COMBINED_SORT = 'term_rate'
-            pick schedule_section_consistency_rate when $COMBINED_SORT = 'section_rate'
+            pick matching_terms when $COMBINED_SORT = 'matching_terms'
+            pick matching_sections when $COMBINED_SORT = 'matching_sections'
+            pick term_rate when $COMBINED_SORT = 'term_rate'
+            pick section_rate when $COMBINED_SORT = 'section_rate'
             pick selected_rate when $COMBINED_SORT = 'selected_rate'
             else null
         sort_text is
             pick course_identifier when $COMBINED_SORT = 'course'
             pick course_subject when $COMBINED_SORT = 'subject'
-            pick scheduling_days when $COMBINED_SORT = 'meeting_days'
-            pick scheduling_start_time when $COMBINED_SORT = 'start_time'
-            pick scheduling_end_time when $COMBINED_SORT = 'end_time'
+            pick meeting_days when $COMBINED_SORT = 'meeting_days'
+            pick start_time when $COMBINED_SORT = 'start_time'
+            pick end_time when $COMBINED_SORT = 'end_time'
             else null
 }
 
@@ -276,10 +268,10 @@ source: patterns_combined_source is course_schedule_consistency extend {
 source: patterns_combined_rows is (
     patterns_combined_source -> {
         select:
-            course is course_identifier, subject is course_subject, meeting_days is scheduling_days
-            start_time is scheduling_start_time, end_time is scheduling_end_time
-            matching_terms is schedule_terms_offered, matching_sections is schedule_sections_offered
-            term_rate is schedule_term_consistency_rate, section_rate is schedule_section_consistency_rate
+            course is course_identifier, subject is course_subject, meeting_days
+            start_time, end_time
+            matching_terms, matching_sections
+            term_rate, section_rate
             text_asc is pick sort_text when $COMBINED_ASC else null
             text_desc is pick sort_text when not $COMBINED_ASC else null
             number_asc is pick sort_number when $COMBINED_ASC else null

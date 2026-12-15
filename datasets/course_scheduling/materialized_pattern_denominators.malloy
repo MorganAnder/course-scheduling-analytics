@@ -1,0 +1,7 @@
+##" Course-level eligibility counts for historical scheduling consistency.
+
+#" One row per course and eligibility rule, including zero-count rules.
+#(agent) Denominators are course-wide. Match both course_identifier and denominator_type when comparing to pattern counts.
+source: materialized_course_pattern_denominators is duckdb.table(
+    'datasets/course_scheduling/analytical/course_pattern_denominators.parquet'
+)

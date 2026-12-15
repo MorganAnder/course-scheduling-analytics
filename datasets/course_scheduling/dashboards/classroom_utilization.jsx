@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Controls, Given, Select, VegaChart, filters, useGiven, useQuery } from "@malloyyo/dashboard";
+import { Controls, Given, VegaChart, filters, useGiven, useQuery } from "@malloyyo/dashboard";
 import { DashboardLink, DashboardNavigation } from "./components/dashboard-navigation.jsx";
+import { AcademicTermSelect } from "./components/academic-term-select.jsx";
 
 const navy = "#041E42";
 const seasons = { Fall: navy, Spring: "#517493", Summer: "#C8102E" };
@@ -340,7 +341,6 @@ export default function ClassroomUtilization({ dashboard, dashboards = [], given
   const chooseRoom = row => setExact(classroom, row.classroom);
   const historyScope = { BUILDING, CLASSROOM };
   const snapshot = { ...historyScope, ACADEMIC_TERM: ACADEMIC_TERM || termDefault };
-  const termOptions = useQuery({ query: "academic_term_options" });
   const kpis = useQuery({ query: "utilization_snapshot_kpis", givens: snapshot });
   const heatmap = useQuery({ query: "utilization_heatmap", givens: snapshot });
   const history = useQuery({ query: "utilization_history", givens: historyScope });
@@ -350,9 +350,6 @@ export default function ClassroomUtilization({ dashboard, dashboards = [], given
   const rooms = useQuery({ query: "utilization_room_details", givens: snapshot });
   const selectedTerms = filters.values(snapshot.ACADEMIC_TERM ?? "");
   const academicTerm = selectedTerms?.length === 1 ? selectedTerms[0] : undefined;
-  const termChoices = termOptions.rows.length
-    ? termOptions.rows.map(row => ({ value: filters.oneOf(row.academic_term), text: row.academic_term }))
-    : termDefault ? [{ value: termDefault, text: filters.values(termDefault)?.[0] ?? termDefault }] : [];
 
   return <main className="classroom-use">
     <style>{styles}</style>
@@ -362,7 +359,7 @@ export default function ClassroomUtilization({ dashboard, dashboards = [], given
       <p>Classroom Reservations, Availability, and Scheduling Demand</p>
     </header>
     <div className="cu-controls"><Controls>
-      <Select given="ACADEMIC_TERM" options={termChoices} />
+      <AcademicTermSelect />
       <Given name="BUILDING" /><Given name="CLASSROOM" />
     </Controls></div>
     <dl className="cu-kpis" aria-label="Key classroom utilization metrics" aria-live="polite">

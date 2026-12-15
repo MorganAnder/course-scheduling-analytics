@@ -9,7 +9,14 @@ import { scheduling } from 'scheduling.malloy'
 
 import { academic_terms } from 'academic_terms.malloy'
 
-import { classroom_utilization } from 'room_utilization.malloy'
+import { classroom_utilization } from 'materialized_room_utilization.malloy'
+import { classroom_hourly_utilization } from 'materialized_room_hourly.malloy'
+import { materialized_course_patterns } from 'materialized_scheduling_patterns.malloy'
+import { materialized_course_pattern_denominators } from 'materialized_pattern_denominators.malloy'
+
+import { section_capacity_summary } from 'section_capacity.malloy'
+import { materialized_section_capacity } from 'materialized_section_capacity.malloy'
+import { materialized_section_location_eligibility } from 'materialized_section_locations.malloy'
 
 import {
     course_scheduling_patterns,
@@ -17,8 +24,7 @@ import {
     course_building_consistency,
     course_time_consistency,
     course_day_consistency,
-    course_schedule_consistency,
-    section_capacity_summary
+    course_schedule_consistency
 } from 'scheduling_patterns.malloy'
 
 export {
@@ -26,11 +32,16 @@ export {
     scheduling,
     academic_terms,
     classroom_utilization,
+    classroom_hourly_utilization,
+    materialized_course_patterns,
+    materialized_course_pattern_denominators,
     course_scheduling_patterns,
     course_room_consistency,
     course_building_consistency,
     course_time_consistency,
     course_day_consistency,
     course_schedule_consistency,
-    section_capacity_summary
+    section_capacity_summary,
+    materialized_section_capacity,
+    materialized_section_location_eligibility
 }

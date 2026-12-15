@@ -1,6 +1,7 @@
 ##! experimental.givens
 import "../givens.malloy"
-import { buildings, scheduling } from "../index.malloy"
+import { buildings } from "../buildings.malloy"
+import { scheduling } from "../scheduling.malloy"
 
 // The reference's coordinate pair identifies a physical map location. Match
 // incoming historical names to positions before filtering the scheduling rows.

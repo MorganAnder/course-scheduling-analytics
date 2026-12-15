@@ -1,5 +1,9 @@
 {
   "dataFiles": [
+    "datasets/course_scheduling/analytical/classroom_hourly_utilization.parquet",
+    "datasets/course_scheduling/analytical/classroom_term_utilization.parquet",
+    "datasets/course_scheduling/analytical/course_pattern_consistency.parquet",
+    "datasets/course_scheduling/analytical/section_location_eligibility.parquet",
     "datasets/course_scheduling/data/building_reference.parquet",
     "datasets/course_scheduling/data/scheduling_data.parquet"
   ]

@@ -1,0 +1,81 @@
+##" Materialized classroom utilization for dashboard queries.
+##" Regenerate these inputs with preprocessing/materialize_classroom_utilization.py.
+##" The computational reference model is room_utilization.malloy.
+
+#(agent) Standard availability is Monday–Friday, 8 AM–9 PM. Full availability is 24 hours per day.
+#(agent) Availability covers observed classrooms and includes holidays and closures.
+#(agent) Utilization measures scheduled reservations. Use summed reserved and available hours for weighted rates.
+#(agent) Date ranges may overlap across terms. Pooled rates describe classroom-term utilization.
+#" One row per observed classroom and academic term, with overlap-adjusted reservations.
+source: classroom_utilization is duckdb.table('datasets/course_scheduling/analytical/classroom_term_utilization.parquet') extend {
+    primary_key: classroom_term_identifier
+
+    public dimension:
+        #" Overlap-adjusted standard reserved hours.
+        classroom_reserved_standard_hours is reserved_standard_minutes / 60.0
+
+        #" Overlap-adjusted reserved hours across the full day.
+        classroom_reserved_full_hours is reserved_full_minutes / 60.0
+
+        #" Overlap-adjusted reserved hours outside standard hours.
+        classroom_reserved_outside_standard_hours is reserved_outside_standard_minutes / 60.0
+
+    public measure:
+        #" Standard availability across observed classroom-terms.
+        total_available_standard_hours is sum(available_standard_hours)
+
+        #" Full-day availability across observed classroom-terms.
+        total_available_full_hours is sum(available_full_hours)
+
+        #" Availability outside standard hours across observed classroom-terms.
+        total_available_outside_standard_hours is sum(available_outside_standard_hours)
+
+        #" Distinct classroom identifiers.
+        total_classrooms is count(meeting_room)
+
+        #" Distinct classroom-term identifiers.
+        total_classroom_terms is count(classroom_term_identifier)
+
+        #" Total overlap-adjusted standard reserved hours.
+        total_reserved_standard_hours is
+            sum(reserved_standard_minutes) / 60.0
+
+        #" Total overlap-adjusted reserved hours.
+        total_reserved_full_hours is
+            sum(reserved_full_minutes) / 60.0
+
+        #" Total overlap-adjusted reserved hours outside standard scheduling.
+        total_reserved_outside_standard_hours is
+            sum(reserved_outside_standard_minutes) / 60.0
+
+        #" Proportion of standard available hours reserved.
+        standard_utilization_rate is
+            total_reserved_standard_hours
+            / nullif(total_available_standard_hours, 0)
+
+        #" Proportion of full 24-hour availability reserved.
+        full_utilization_rate is
+            total_reserved_full_hours
+            / nullif(total_available_full_hours, 0)
+
+        #" Proportion of outside-standard available hours reserved.
+        outside_standard_utilization_rate is
+            total_reserved_outside_standard_hours
+            / nullif(total_available_outside_standard_hours, 0)
+
+        #" Standard available hours without recorded course reservations.
+        unscheduled_standard_hours is
+            total_available_standard_hours
+            - total_reserved_standard_hours
+
+        #" Full available hours without recorded course reservations.
+        unscheduled_full_hours is
+            total_available_full_hours
+            - total_reserved_full_hours
+
+        #" Outside-standard available hours without recorded course reservations.
+        unscheduled_outside_standard_hours is
+            total_available_outside_standard_hours
+            - total_reserved_outside_standard_hours
+
+}

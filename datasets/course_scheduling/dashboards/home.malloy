@@ -2,11 +2,13 @@
 ##" Course scheduling, Fall 2016 – Summer 2026.
 
 import "../givens.malloy"
-import "../index.malloy"
+import { scheduling } from "../scheduling.malloy"
+import { dashboard_section_capacity, materialized_section_location_eligibility } from "../materialized_section_locations.malloy"
+import { classroom_utilization } from "../materialized_room_utilization.malloy"
 
 #" Resolved active section capacity. The zero-capacity filter applies only to this query.
 # artifact { title="Course Scheduling Analytics" } dashboard { columns=6 }
-query: home_capacity_kpis is section_capacity_summary -> {
+query: home_capacity_kpis is dashboard_section_capacity -> {
     where:
         section_year::string ~ $CALENDAR_YEAR,
         section_season ~ $ACADEMIC_SEASON,
@@ -17,10 +19,10 @@ query: home_capacity_kpis is section_capacity_summary -> {
 }
 
 #" Distinct section, course, and campus classroom counts, plus the section cancellation rate.
-query: home_scheduling_kpis is scheduling -> {
+query: home_scheduling_kpis is materialized_section_location_eligibility -> {
     where:
-        calendar_year::string ~ $CALENDAR_YEAR,
-        academic_season ~ $ACADEMIC_SEASON
+        section_year::string ~ $CALENDAR_YEAR,
+        section_season ~ $ACADEMIC_SEASON
     aggregate:
         active_sections
         unique_courses is active_unique_courses
@@ -29,11 +31,11 @@ query: home_scheduling_kpis is scheduling -> {
 }
 
 #" Active section and course offerings for each selected academic term.
-query: home_offerings_by_term is scheduling -> {
+query: home_offerings_by_term is dashboard_section_capacity -> {
     where:
-        calendar_year::string ~ $CALENDAR_YEAR,
-        academic_season ~ $ACADEMIC_SEASON
-    group_by: academic_term, term_code
+        section_year::string ~ $CALENDAR_YEAR,
+        section_season ~ $ACADEMIC_SEASON
+    group_by: academic_term is section_term, term_code is section_term_code
     aggregate: active_sections, active_unique_courses
     order_by: term_code asc
 }
@@ -50,13 +52,13 @@ query: home_utilization_by_term is classroom_utilization -> {
 }
 
 #" Top ten active courses by distinct terms offered across the full historical window.
-query: home_recurring_courses is scheduling -> {
+query: home_recurring_courses is dashboard_section_capacity -> {
     where:
-        is_active,
-        course_identifier is not null,
-        term_code is not null
-    group_by: course_identifier
-    aggregate: terms_offered is count(term_code)
+        has_active_records,
+        section_course is not null,
+        section_term_code is not null
+    group_by: course_identifier is section_course
+    aggregate: terms_offered is count(section_term_code)
     order_by: terms_offered desc, course_identifier asc
     limit: 10
 }
