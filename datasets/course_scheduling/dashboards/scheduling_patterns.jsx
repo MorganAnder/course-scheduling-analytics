@@ -35,7 +35,7 @@ const styles = `
   .patterns p { margin: 6px 0; }
   .patterns-controls { background: #f1f5f9; color: #041E42; border-radius: 10px; }
   .patterns-measure { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; padding: 0 12px 12px; font-size: .875rem; }
-  .patterns-measure select, .patterns-search input { color: inherit; background: white; border: 1px solid #cad4e0; border-radius: 4px; padding: 4px 6px; font: inherit; }
+  .patterns-measure select { color: inherit; background: white; border: 1px solid #cad4e0; border-radius: 4px; padding: 4px 6px; font: inherit; }
   .patterns-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 12px 0; }
   .patterns-card { border: 1px solid #cad4e0; border-radius: 10px; background: white; color: #041E42; min-width: 0; padding: clamp(12px, 1.5vw, 16px); }
   .patterns-kpis { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin: 14px 0; }
@@ -78,7 +78,7 @@ const styles = `
   .patterns-table .preferred { background: #edf3fa; }
   .patterns-scroll { overflow-x: auto; }
   .patterns-pages, .patterns-search { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 8px 0; font-size: .875rem; }
-  .patterns-pages button, .patterns-search button { font: inherit; }
+  .patterns-pages button { font: inherit; }
   .patterns-block { margin: 12px 0; }
   .patterns :is(a, button, input, select):focus-visible { outline: 2px solid #C8102E; outline-offset: 2px; }
   @media (max-width: 800px) { .patterns-grid { grid-template-columns: minmax(0, 1fr); } }

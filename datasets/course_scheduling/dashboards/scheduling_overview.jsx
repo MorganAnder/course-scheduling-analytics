@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Controls, Given, Select, VegaChart, filters, useGiven, useQuery } from "@malloyyo/dashboard";
-import { DependentSelect } from "./components/dependent-select.jsx";
+import { GivenMultiSelect, DependentSelect } from "./components/dependent-select.jsx";
 import { DashboardLink, DashboardNavigation } from "./components/dashboard-navigation.jsx";
 
 const navy = "#041E42";
@@ -58,7 +58,7 @@ const styles = `
   .so-rank button span:last-child { text-align: right; }
   .so-rank-fill { height: .7em; display: block; background: #041E42; border-radius: 2px; }
   .scheduling-overview button:focus-visible, .scheduling-overview a:focus-visible { outline: 2px solid #C8102E; outline-offset: 2px; }
-  .so-column:hover, .so-rank button:hover, .scheduling-overview button[aria-pressed=true] { background: #e3eaf2; }
+  .so-column:hover, .so-rank button:hover, .so-column[aria-pressed=true], .so-rank button[aria-pressed=true] { background: #e3eaf2; }
   .so-table-tools, .so-pages { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 8px 0; }
   .so-table-tools input { margin-left: 5px; }
   .so-table-tools input, .so-pages button { font: inherit; font-size: .875rem; }
@@ -294,7 +294,7 @@ export default function SchedulingOverview({ dashboard, dashboards = [], givens 
     </header>
     <div className="so-controls"><Controls>
       <Given name="CALENDAR_YEAR" /><Given name="ACADEMIC_SEASON" />
-      <Given name="SUBJECT" /><DependentSelect name="COURSE" parent="SUBJECT" query="dependent_course_options" /><Given name="BUILDING" /><DependentSelect name="CLASSROOM" parent="BUILDING" query="dependent_classroom_options" />
+      <GivenMultiSelect name="SUBJECT" /><DependentSelect name="COURSE" parent="SUBJECT" query="dependent_course_options" /><GivenMultiSelect name="BUILDING" /><DependentSelect name="CLASSROOM" parent="BUILDING" query="dependent_classroom_options" />
       <Given name="LOCATION_CATEGORY" /><Given name="INCLUDE_ZERO_CAPACITY" />
     </Controls></div>
     <dl className="so-kpis" aria-label="Key scheduling metrics" aria-live="polite">

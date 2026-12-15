@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Controls, Given, VegaChart, filters, useGiven, useQuery } from "@malloyyo/dashboard";
-import { DependentSelect, SearchableMultiSelect } from "./components/dependent-select.jsx";
+import { Controls, VegaChart, filters, useGiven, useQuery } from "@malloyyo/dashboard";
+import { GivenMultiSelect, DependentSelect, SearchableMultiSelect } from "./components/dependent-select.jsx";
 import { DashboardLink, DashboardNavigation } from "./components/dashboard-navigation.jsx";
 import { AcademicTermSelect } from "./components/academic-term-select.jsx";
 
@@ -360,7 +360,7 @@ export default function ClassroomUtilization({ dashboard, dashboards = [], given
     </header>
     <div className="cu-controls"><Controls>
       <AcademicTermSelect />
-      <Given name="BUILDING" /><DependentSelect name="CLASSROOM" parent="BUILDING" query="dependent_classroom_options" />
+      <GivenMultiSelect name="BUILDING" /><DependentSelect name="CLASSROOM" parent="BUILDING" query="dependent_classroom_options" />
     </Controls></div>
     <dl className="cu-kpis" aria-label="Key classroom utilization metrics" aria-live="polite">
       {kpiFields.map(([field, title, formatter, scope]) => <div key={field} className="cu-card cu-kpi">
