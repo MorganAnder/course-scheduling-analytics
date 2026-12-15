@@ -1,6 +1,7 @@
 ##! experimental.givens
 ## artifact { title="Classroom Utilization" tiles=["utilization_snapshot_kpis", "utilization_history"] }
 import "../givens.malloy"
+import { dependent_classroom_options } from "../classroom_filter_options.malloy"
 import { classroom_utilization } from "../materialized_room_utilization.malloy"
 import { classroom_hourly_utilization } from "../materialized_room_hourly.malloy"
 import { scheduling } from "../scheduling.malloy"

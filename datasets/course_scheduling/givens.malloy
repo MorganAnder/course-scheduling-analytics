@@ -12,16 +12,16 @@ given:
     # label="Academic Season" control=multiselect suggest { source=scheduling dimension=academic_season }
     ACADEMIC_SEASON :: filter<string> is f''
 
-    #" Single term for the classroom utilization snapshot. Group historical trends by academic term without applying this selection; keep consistency denominators across all terms.
+    #" Select one academic term or All. Historical trends retain their full term range.
     # label="Academic Term" control=select suggest { query=academic_term_options }
-    ACADEMIC_TERM :: filter<string> is f'Summer 2026'
+    ACADEMIC_TERM :: filter<string> is f''
 
-    #" Subject descriptions recorded in the scheduling data.
-    # label="Subject" control=multiselect suggest { source=scheduling dimension=subject_description }
+    #" Subject codes from the authoritative course identifiers.
+    # label="Subject" control=multiselect suggest { source=scheduling dimension=subject_code }
     SUBJECT :: filter<string> is f''
 
     #" Course identifiers recorded in the scheduling data.
-    # label="Course" suggest { source=scheduling dimension=course_identifier }
+    # label="Course" suggest { query=dependent_course_options }
     COURSE :: filter<string> is f''
 
     #" Campus building names. Use location_name values when drilling into BUILDING.
@@ -29,7 +29,7 @@ given:
     BUILDING :: filter<string> is f''
 
     #" Classroom identifiers from classroom utilization. Pass BUILDING alongside CLASSROOM when a room identifier is shared by buildings.
-    # label="Classroom" suggest { source=classroom_utilization dimension=meeting_room }
+    # label="Classroom" suggest { query=dependent_classroom_options }
     CLASSROOM :: filter<string> is f''
 
     #" Scheduling location categories, such as campus, off-campus, and online locations.
@@ -56,4 +56,10 @@ query: academic_term_options is scheduling -> {
         end_date >= start_date
     group_by: academic_term, term_code
     order_by: term_code desc
+}
+
+query: dependent_course_options is scheduling -> {
+    where: subject_code ~ $SUBJECT, course_identifier is not null
+    group_by: option is course_identifier
+    order_by: option asc
 }

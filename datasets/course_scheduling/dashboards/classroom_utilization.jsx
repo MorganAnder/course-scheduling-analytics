@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Controls, Given, VegaChart, filters, useGiven, useQuery } from "@malloyyo/dashboard";
+import { DependentSelect, SearchableSelect } from "./components/dependent-select.jsx";
 import { DashboardLink, DashboardNavigation } from "./components/dashboard-navigation.jsx";
 import { AcademicTermSelect } from "./components/academic-term-select.jsx";
 
@@ -258,28 +259,28 @@ function LocationActions({ dashboards, building, classroom, academicTerm }) {
   // Academic term labels use the calendar year, which can differ from the term code's year.
   const period = /^(Fall|Spring|Summer) (\d{4})$/.exec(academicTerm ?? "");
   const location = building ? { BUILDING: filters.oneOf(building) } : {};
-  const courses = period && {
+  const courses = {
     ...location,
     ...(classroom ? { CLASSROOM: filters.oneOf(classroom) } : {}),
-    CALENDAR_YEAR: filters.oneOf(period[2]),
-    ACADEMIC_SEASON: filters.oneOf(period[1]),
+    ...(period ? { CALENDAR_YEAR: filters.oneOf(period[2]), ACADEMIC_SEASON: filters.oneOf(period[1]) } : {}),
   };
   return <span className="cu-location-actions">
     <DashboardLink dashboards={dashboards} to="scheduling_overview" className="scheduling-link"
-      disabled={!period || !building} givens={courses}
+      disabled={!building} givens={courses}
       label={`View Scheduled Courses for ${classroom ?? building}`}>View Scheduled Courses</DashboardLink>
     <DashboardLink dashboards={dashboards} to="campus_map" className="scheduling-link"
-      disabled={!academicTerm || !building} givens={academicTerm && { ...location, ACADEMIC_TERM: filters.oneOf(academicTerm) }}
+      disabled={!building} givens={{ ...location, ...(academicTerm ? { ACADEMIC_TERM: filters.oneOf(academicTerm) } : {}) }}
       title="Interactive Campus Map">View on Campus Map</DashboardLink>
   </span>;
 }
 
 function RoomTable({ rows, dashboards, academicTerm }) {
-  const [search, setSearch] = useState("");
+  const [tableBuilding, setTableBuilding] = useState("");
   const [sort, setSort] = useState({ field: "building", descending: false });
   const [requestedPage, setPage] = useState(0);
-  const needle = search.trim().toLowerCase();
-  const matching = rows.filter(row => !needle || [row.building, row.classroom].some(item => item?.toLowerCase().includes(needle)));
+  const buildings = [...new Set(rows.map(row => row.building).filter(Boolean))].sort();
+  const selected = buildings.includes(tableBuilding) ? tableBuilding : "";
+  const matching = rows.filter(row => !selected || row.building === selected);
   matching.sort((a, b) => {
     const left = a[sort.field];
     const right = b[sort.field];
@@ -293,8 +294,8 @@ function RoomTable({ rows, dashboards, academicTerm }) {
   const page = Math.min(requestedPage, pageCount - 1);
   return <>
     <div className="cu-table-tools">
-      <label>Search building or classroom <input type="search" value={search}
-        onChange={event => { setSearch(event.target.value); setPage(0); }} /></label>
+      <SearchableSelect label="Building" options={buildings.map(value => ({ value, text: value }))}
+        value={selected} onChange={value => { setTableBuilding(value); setPage(0); }} />
       <span aria-live="polite">{matching.length} classrooms</span>
     </div>
     <div className="cu-scroll">
@@ -337,10 +338,9 @@ export default function ClassroomUtilization({ dashboard, dashboards = [], given
   const term = useGiven("ACADEMIC_TERM");
   const building = useGiven("BUILDING");
   const classroom = useGiven("CLASSROOM");
-  const termDefault = term.spec?.default;
   const chooseRoom = row => setExact(classroom, row.classroom);
   const historyScope = { BUILDING, CLASSROOM };
-  const snapshot = { ...historyScope, ACADEMIC_TERM: ACADEMIC_TERM || termDefault };
+  const snapshot = { ...historyScope, ACADEMIC_TERM: ACADEMIC_TERM ?? "" };
   const kpis = useQuery({ query: "utilization_snapshot_kpis", givens: snapshot });
   const heatmap = useQuery({ query: "utilization_heatmap", givens: snapshot });
   const history = useQuery({ query: "utilization_history", givens: historyScope });
@@ -360,7 +360,7 @@ export default function ClassroomUtilization({ dashboard, dashboards = [], given
     </header>
     <div className="cu-controls"><Controls>
       <AcademicTermSelect />
-      <Given name="BUILDING" /><Given name="CLASSROOM" />
+      <Given name="BUILDING" /><DependentSelect name="CLASSROOM" parent="BUILDING" query="dependent_classroom_options" />
     </Controls></div>
     <dl className="cu-kpis" aria-label="Key classroom utilization metrics" aria-live="polite">
       {kpiFields.map(([field, title, formatter, scope]) => <div key={field} className="cu-card cu-kpi">

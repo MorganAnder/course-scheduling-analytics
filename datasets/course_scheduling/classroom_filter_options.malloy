@@ -1,0 +1,10 @@
+##! experimental.givens
+import "givens.malloy"
+import { classroom_utilization } from "materialized_room_utilization.malloy"
+
+# Each option comes from an observed building-room association.
+query: dependent_classroom_options is classroom_utilization -> {
+    where: location_name ~ $BUILDING, meeting_room is not null
+    group_by: option is meeting_room
+    order_by: option asc
+}

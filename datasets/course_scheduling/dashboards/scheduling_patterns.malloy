@@ -16,16 +16,13 @@ given:
     HISTORY_SEARCH :: filter<string> is f''
     PATTERNS_EXACT_COURSE :: boolean is false
     VARIABLE_PAGE :: number is 0
-    PERFECT_PAGE :: number is 0
-    PERFECT_SORT :: string is 'course'
-    PERFECT_ASC :: boolean is true
-    PERFECT_SEARCH :: filter<string> is f''
+    PANEL_COURSE_SEARCH :: filter<string> is f''
 
 source: patterns_offerings is scheduling extend {
     where:
         is_active,
         course_identifier ~ $COURSE,
-        course_subject ~ $SUBJECT
+        split_part!string(course_identifier, '-', 1) ~ $SUBJECT
 
     measure:
         terms_offered is count(term_code)
@@ -48,6 +45,7 @@ query: patterns_all_terms_courses is patterns_offerings -> by_course + {
 }
 
 query: patterns_offering_frequency is patterns_offerings -> by_course + {
+    where: lower(course_identifier) ~ $PANEL_COURSE_SEARCH
     having: terms_offered < 30
     order_by: terms_offered desc, course asc
     limit: 15
@@ -56,8 +54,9 @@ query: patterns_offering_frequency is patterns_offerings -> by_course + {
 source: patterns_rooms is materialized_course_patterns extend {
     where:
         pattern_type = 'classroom',
+        lower(course_identifier) ~ $PANEL_COURSE_SEARCH,
         course_identifier ~ $COURSE,
-        course_subject ~ $SUBJECT
+        split_part!string(course_identifier, '-', 1) ~ $SUBJECT
     dimension:
         selected_rate is pick section_rate when $PATTERNS_BY_SECTION else term_rate
         selected_matches is pick matching_sections when $PATTERNS_BY_SECTION else matching_terms
@@ -81,8 +80,9 @@ query: patterns_rooms_ranked is patterns_rooms -> by_consistency + {
 source: patterns_buildings is materialized_course_patterns extend {
     where:
         pattern_type = 'building',
+        lower(course_identifier) ~ $PANEL_COURSE_SEARCH,
         course_identifier ~ $COURSE,
-        course_subject ~ $SUBJECT
+        split_part!string(course_identifier, '-', 1) ~ $SUBJECT
     dimension:
         selected_rate is pick section_rate when $PATTERNS_BY_SECTION else term_rate
         selected_matches is pick matching_sections when $PATTERNS_BY_SECTION else matching_terms
@@ -106,24 +106,14 @@ query: patterns_buildings_ranked is patterns_buildings -> by_consistency + {
 source: patterns_days is materialized_course_patterns extend {
     where:
         pattern_type = 'day',
+        lower(course_identifier) ~ $PANEL_COURSE_SEARCH,
         course_identifier ~ $COURSE,
-        course_subject ~ $SUBJECT,
+        split_part!string(course_identifier, '-', 1) ~ $SUBJECT,
         $PATTERNS_EXACT_COURSE or eligible_terms >= 5
     dimension:
         selected_eligible is pick eligible_sections when $PATTERNS_BY_SECTION else eligible_terms
         selected_matches is pick matching_sections when $PATTERNS_BY_SECTION else matching_terms
         selected_rate is pick section_rate when $PATTERNS_BY_SECTION else term_rate
-        is_perfect is selected_matches = selected_eligible
-        search_text is lower(concat(course_identifier, ' ', meeting_days))
-        sort_text is
-            pick course_identifier when $PERFECT_SORT = 'course'
-            pick meeting_days when $PERFECT_SORT = 'meeting_days'
-            else null
-        sort_number is
-            pick selected_matches when $PERFECT_SORT = 'selected_matches'
-            pick selected_eligible when $PERFECT_SORT = 'selected_eligible'
-            pick selected_rate when $PERFECT_SORT = 'selected_rate'
-            else null
 
     view: variable is {
         where: selected_eligible > 0, selected_matches < selected_eligible
@@ -142,57 +132,17 @@ query: patterns_days_variable is patterns_days_variable_rows -> {
     limit: 16
 }
 
-query: patterns_days_perfect_count is patterns_days -> {
-    where: selected_eligible > 0, is_perfect
-    aggregate: qualifying_patterns is count()
-}
-
-source: patterns_days_perfect_rows is (
-    patterns_days -> {
-        where: selected_eligible > 0, is_perfect, search_text ~ $PERFECT_SEARCH
-        select:
-            course is course_identifier, meeting_days
-            selected_matches, selected_eligible, selected_rate
-            text_asc is pick sort_text when $PERFECT_ASC else null
-            text_desc is pick sort_text when not $PERFECT_ASC else null
-            number_asc is pick sort_number when $PERFECT_ASC else null
-            number_desc is pick sort_number when not $PERFECT_ASC else null
-        calculate: position is row_number()
-        order_by:
-            text_asc asc, text_desc desc, number_asc asc, number_desc desc,
-            course asc, meeting_days asc
-    }
-)
-
-query: patterns_days_perfect is patterns_days_perfect_rows -> {
-    where: position > $PERFECT_PAGE * 25, position <= $PERFECT_PAGE * 25 + 26
-    select: course, meeting_days, selected_matches, selected_eligible, selected_rate, position
-    order_by: position asc
-    limit: 26
-}
-
 source: patterns_times is materialized_course_patterns extend {
     where:
         pattern_type = 'time',
+        lower(course_identifier) ~ $PANEL_COURSE_SEARCH,
         course_identifier ~ $COURSE,
-        course_subject ~ $SUBJECT,
+        split_part!string(course_identifier, '-', 1) ~ $SUBJECT,
         $PATTERNS_EXACT_COURSE or eligible_terms >= 5
     dimension:
         selected_eligible is pick eligible_sections when $PATTERNS_BY_SECTION else eligible_terms
         selected_matches is pick matching_sections when $PATTERNS_BY_SECTION else matching_terms
         selected_rate is pick section_rate when $PATTERNS_BY_SECTION else term_rate
-        is_perfect is selected_matches = selected_eligible
-        search_text is lower(concat(course_identifier, ' ', start_time, ' ', end_time))
-        sort_text is
-            pick course_identifier when $PERFECT_SORT = 'course'
-            pick start_time when $PERFECT_SORT = 'start_time'
-            pick end_time when $PERFECT_SORT = 'end_time'
-            else null
-        sort_number is
-            pick selected_matches when $PERFECT_SORT = 'selected_matches'
-            pick selected_eligible when $PERFECT_SORT = 'selected_eligible'
-            pick selected_rate when $PERFECT_SORT = 'selected_rate'
-            else null
 
     view: variable is {
         where: selected_eligible > 0, selected_matches < selected_eligible
@@ -211,40 +161,12 @@ query: patterns_times_variable is patterns_times_variable_rows -> {
     limit: 16
 }
 
-query: patterns_times_perfect_count is patterns_times -> {
-    where: selected_eligible > 0, is_perfect
-    aggregate: qualifying_patterns is count()
-}
-
-source: patterns_times_perfect_rows is (
-    patterns_times -> {
-        where: selected_eligible > 0, is_perfect, search_text ~ $PERFECT_SEARCH
-        select:
-            course is course_identifier, start_time, end_time
-            selected_matches, selected_eligible, selected_rate
-            text_asc is pick sort_text when $PERFECT_ASC else null
-            text_desc is pick sort_text when not $PERFECT_ASC else null
-            number_asc is pick sort_number when $PERFECT_ASC else null
-            number_desc is pick sort_number when not $PERFECT_ASC else null
-        calculate: position is row_number()
-        order_by:
-            text_asc asc, text_desc desc, number_asc asc, number_desc desc,
-            course asc, start_time asc, end_time asc
-    }
-)
-
-query: patterns_times_perfect is patterns_times_perfect_rows -> {
-    where: position > $PERFECT_PAGE * 25, position <= $PERFECT_PAGE * 25 + 26
-    select: course, start_time, end_time, selected_matches, selected_eligible, selected_rate, position
-    order_by: position asc
-    limit: 26
-}
-
 source: patterns_combined_source is materialized_course_patterns extend {
     where:
         pattern_type = 'combined',
+        lower(course_identifier) ~ $PANEL_COURSE_SEARCH,
         course_identifier ~ $COURSE,
-        course_subject ~ $SUBJECT
+        split_part!string(course_identifier, '-', 1) ~ $SUBJECT
     dimension:
         selected_rate is pick section_rate when $PATTERNS_BY_SECTION
             else term_rate
@@ -295,7 +217,7 @@ source: patterns_assignments is scheduling extend {
     where:
         is_active,
         course_identifier ~ $COURSE,
-        course_subject ~ $SUBJECT,
+        split_part!string(course_identifier, '-', 1) ~ $SUBJECT,
         lower(concat(academic_term, ' ', course_identifier, ' ', course_section, ' ',
             building_description, ' ', building_room, ' ', days_of_week, ' ',
             begin_time_formatted, ' ', end_time_formatted, ' ', section_capacity::string)) ~ $HISTORY_SEARCH

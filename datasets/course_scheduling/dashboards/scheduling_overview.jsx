@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Controls, Given, Select, VegaChart, filters, useGiven, useQuery } from "@malloyyo/dashboard";
+import { DependentSelect } from "./components/dependent-select.jsx";
 import { DashboardLink, DashboardNavigation } from "./components/dashboard-navigation.jsx";
 
 const navy = "#041E42";
@@ -293,7 +294,7 @@ export default function SchedulingOverview({ dashboard, dashboards = [], givens 
     </header>
     <div className="so-controls"><Controls>
       <Given name="CALENDAR_YEAR" /><Given name="ACADEMIC_SEASON" />
-      <Given name="SUBJECT" /><Given name="COURSE" /><Given name="BUILDING" /><Given name="CLASSROOM" />
+      <Given name="SUBJECT" /><DependentSelect name="COURSE" parent="SUBJECT" query="dependent_course_options" /><Given name="BUILDING" /><DependentSelect name="CLASSROOM" parent="BUILDING" query="dependent_classroom_options" />
       <Given name="LOCATION_CATEGORY" /><Given name="INCLUDE_ZERO_CAPACITY" />
     </Controls></div>
     <dl className="so-kpis" aria-label="Key scheduling metrics" aria-live="polite">

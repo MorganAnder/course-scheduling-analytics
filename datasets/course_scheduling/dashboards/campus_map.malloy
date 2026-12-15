@@ -21,7 +21,7 @@ source: campus_map_meetings is (
         where:
             is_active,
             academic_term ~ $ACADEMIC_TERM,
-            subject_description ~ $SUBJECT,
+            subject_code ~ $SUBJECT,
             course_identifier ~ $COURSE
         select:
             section_id, course_identifier, building_description, location_name, location_category,

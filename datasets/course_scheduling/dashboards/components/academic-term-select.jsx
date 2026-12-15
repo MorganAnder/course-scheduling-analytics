@@ -10,13 +10,11 @@ const selectStyle = {
   color: "var(--dash-fg, #1a1a1a)",
 };
 
-// The dashboard requires a single term. Use the shared suggestions without
-// adding the empty option provided by the general-purpose filter select.
 export function AcademicTermSelect() {
   const { value, set, spec } = useGiven("ACADEMIC_TERM");
   const { options } = useOptions("ACADEMIC_TERM");
-  const selected = value || spec?.default || "";
-  const choices = options.map(term => ({ value: filters.oneOf(term), text: term }));
+  const selected = value ?? "";
+  const choices = [{ value: "", text: "All" }, ...options.map(term => ({ value: filters.oneOf(term), text: term }))];
   if (selected && !choices.some(choice => choice.value === selected)) {
     choices.push({ value: selected, text: filters.values(selected)?.join(", ") ?? selected });
   }

@@ -1,5 +1,6 @@
-import React, { useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Controls, Given, filters, useGiven, useQuery } from "@malloyyo/dashboard";
+import { DependentSelect } from "./components/dependent-select.jsx";
 import { DashboardLink, DashboardNavigation } from "./components/dashboard-navigation.jsx";
 import { AcademicTermSelect } from "./components/academic-term-select.jsx";
 import { campusMapImage } from "./components/campus-map-image.js";
@@ -63,6 +64,9 @@ const styles = `
   .campus-map-legend { font-size: .8125rem; }
   .campus-map-legend label { display: inline-flex; align-items: center; gap: 4px; }
   .campus-map-tip { position: absolute; z-index: 5; pointer-events: none; transform: translate(-50%, calc(-100% - 8px)); width: 168px; max-width: calc(100% - 12px); padding: 5px 8px; border-radius: 4px; background: #041E42; color: white; font-size: .8125rem; line-height: 1.25; box-shadow: 0 1px 5px #0005; overflow-wrap: anywhere; }
+  .campus-map-popover { position: absolute; z-index: 6; transform: translateX(-50%); width: min(220px, calc(100% - 12px)); padding: 8px; border: 1px solid #cad4e0; border-radius: 6px; background: white; color: #041E42; box-shadow: 0 1px 5px #0005; font-size: .875rem; }
+  .campus-map-popover .campus-map-actions { display: grid; gap: 4px; }
+  .campus-map-popover button { float: right; margin-left: 6px; }
   .campus-map-note, .campus-map-summary, .campus-map-unmapped { font-size: .875rem; }
   .campus-map-summary dl { display: flex; flex-wrap: wrap; gap: 8px 20px; margin: 4px 0 8px; }
   .campus-map-summary dt { font-weight: 650; }
@@ -111,11 +115,23 @@ function resolveLocations(directory, activity) {
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 const fitView = (zoom, x, y) => ({ zoom, x: clamp(x, 1 - zoom, 0), y: clamp(y, 1 - zoom, 0) });
 
-function CampusMapView({ points, selectedKeys, onPick, loading, error }) {
+function CampusMapView({ points, selectedKeys, onPick, loading, error, drillScope }) {
   const [view, setView] = useState(initialView);
   const [dragging, setDragging] = useState(false);
   const [hover, setHover] = useState(null);
+  const [opened, setOpened] = useState(null);
+  const trigger = useRef(null);
+  const popover = useRef(null);
   const gesture = useRef(null);
+
+  useEffect(() => {
+    if (opened) popover.current?.querySelector("a")?.focus({ preventScroll: true });
+  }, [opened]);
+
+  function closeActions(restoreFocus = false) {
+    setOpened(null);
+    if (restoreFocus) trigger.current?.focus({ preventScroll: true });
+  }
   const hovered = points.find(point => point.key === hover);
   const maximum = Math.max(1, ...points.map(point => point.sections));
   const diameter = value => `${4.4 * Math.sqrt(value / maximum)}cqw`;
@@ -128,7 +144,9 @@ function CampusMapView({ points, selectedKeys, onPick, loading, error }) {
     });
   }
   function startPan(event) {
-    if (view.zoom === 1 || event.button !== 0 || event.target.closest("button")) return;
+    if (event.button !== 0 || event.target.closest(".campus-map-marker, .campus-map-popover")) return;
+    closeActions();
+    if (view.zoom === 1) return;
     const bounds = event.currentTarget.getBoundingClientRect();
     gesture.current = { id: event.pointerId, startX: event.clientX, startY: event.clientY, ...view, width: bounds.width, height: bounds.height };
     event.currentTarget.setPointerCapture(event.pointerId);
@@ -161,7 +179,7 @@ function CampusMapView({ points, selectedKeys, onPick, loading, error }) {
       <div className="campus-map-tools" aria-label="Map controls">
         <button type="button" aria-label="Zoom in" disabled={view.zoom >= 4} onClick={() => zoomBy(1.35)}>+</button>
         <button type="button" aria-label="Zoom out" disabled={view.zoom === 1} onClick={() => zoomBy(1 / 1.35)}>−</button>
-        <button type="button" onClick={() => { setView(initialView); setHover(null); }}>Reset view</button>
+        <button type="button" onClick={() => { setView(initialView); setHover(null); closeActions(); }}>Reset view</button>
       </div>
       {!!points.length && <div className="campus-map-legend" aria-label="Bubble size legend">
         <span>Active sections</span>
@@ -172,36 +190,72 @@ function CampusMapView({ points, selectedKeys, onPick, loading, error }) {
     <div className="campus-map-viewport" role="region" tabIndex={0} aria-label="Campus map viewport"
       data-zoomed={view.zoom > 1} data-dragging={dragging}
       onPointerDown={startPan} onPointerMove={movePan} onPointerUp={endPan}
-      onPointerCancel={endPan} onLostPointerCapture={endPan} onKeyDown={keyboardPan}>
+      onPointerCancel={endPan} onLostPointerCapture={endPan} onKeyDown={event => {
+        if (opened && event.key === "Escape") {
+          event.preventDefault();
+          closeActions(true);
+        } else keyboardPan(event);
+      }}>
       <div className="campus-map-stage" style={{ transform: `translate(${100 * view.x}%, ${100 * view.y}%) scale(${view.zoom})` }}>
         <img src={campusMapImage} alt="Gonzaga University campus map" width={mapWidth} height={mapHeight} draggable={false} />
         {points.map(point => <button key={point.key} type="button" className="campus-map-marker"
           style={{ left: `${100 * point.map_x}%`, top: `${100 * point.map_y}%`, "--bubble-size": diameter(point.sections) }}
           aria-label={`${point.label}, ${count.format(point.sections)} active sections, ${count.format(point.courses)} unique courses`}
-          aria-pressed={selectedKeys.has(point.key)} onClick={() => onPick(point)}
+          aria-pressed={selectedKeys.has(point.key)} aria-expanded={opened?.key === point.key}
+          aria-controls={opened?.key === point.key ? "campus-building-actions" : undefined}
+          onClick={event => {
+            trigger.current = event.currentTarget;
+            if (opened?.key === point.key) closeActions(true);
+            else { setOpened(point); onPick(point); }
+          }}
           onPointerEnter={() => setHover(point.key)} onPointerLeave={() => setHover(null)}
           onFocus={() => setHover(point.key)} onBlur={() => setHover(null)}>
           <span className="campus-map-dot" aria-hidden="true" />
         </button>)}
       </div>
-      {hovered && <div role="tooltip" className="campus-map-tip" style={{
+      {hovered && hovered.key !== opened?.key && <div role="tooltip" className="campus-map-tip" style={{
         left: `clamp(88px, ${100 * (view.x + view.zoom * hovered.map_x)}%, calc(100% - 88px))`,
         top: `clamp(77px, ${100 * (view.y + view.zoom * hovered.map_y)}%, calc(100% - 4px))`,
       }}>
         <strong>{hovered.label}</strong><br />
         {count.format(hovered.sections)} active sections · {count.format(hovered.courses)} unique courses
       </div>}
+      {opened && <div id="campus-building-actions" ref={popover} role="group"
+        aria-label={`Actions for ${opened.label}`} className="campus-map-popover" style={{
+          left: `clamp(6px + min(110px, 50% - 6px), ${100 * (view.x + view.zoom * opened.map_x)}%, 100% - min(116px, 50%))`,
+          top: `clamp(6px, calc(${100 * (view.y + view.zoom * opened.map_y)}% + 12px), calc(100% - 7.5rem))`,
+        }}>
+        <button type="button" aria-label="Close building actions" onClick={() => closeActions(true)}>×</button>
+        <strong>{opened.label}</strong>
+        <BuildingActions location={opened} {...drillScope} />
+      </div>}
     </div>
     <p className="campus-map-note" role="status">{loading ? "Loading mapped activity…" : error ? "Map activity is unavailable." :
-      points.length ? "Select a bubble for building details. Zoom in to pan by dragging or using the arrow keys." :
+      points.length ? "Select a bubble for building actions. Zoom in to pan by dragging or using the arrow keys." :
       "No mapped scheduling activity matches the selected filters."}</p>
   </section>;
 }
 
-function BuildingSummary({ locations, selected, setSelected, academicTerm, subject, course, dashboards, unavailable }) {
+function BuildingActions({ location, academicTerm, subject, course, dashboards }) {
   const term = /^(Fall|Spring|Summer) (\d{4})$/.exec(academicTerm ?? "");
-  const building = selected?.names.length ? filters.oneOf(...selected.names) : undefined;
-  const available = Boolean(building && term);
+  const aliases = location?.names.length ? location.names : [...(location?.descriptions ?? [])].filter(Boolean);
+  const building = aliases.length ? filters.oneOf(...aliases) : undefined;
+  const period = term ? { CALENDAR_YEAR: filters.oneOf(term[2]), ACADEMIC_SEASON: filters.oneOf(term[1]) } : {};
+  return <div className="campus-map-actions">
+    <DashboardLink dashboards={dashboards} to="scheduling_overview" className="scheduling-link"
+      disabled={!building} givens={building ? { BUILDING: building, ...period,
+        ...(subject ? { SUBJECT: subject } : {}), ...(course ? { COURSE: course } : {}) } : undefined}>
+      View Scheduled Courses
+    </DashboardLink>
+    <DashboardLink dashboards={dashboards} to="classroom_utilization" className="scheduling-link"
+      disabled={!building} givens={building ? { BUILDING: building,
+        ...(academicTerm ? { ACADEMIC_TERM: filters.oneOf(academicTerm) } : {}) } : undefined}>
+      View Classroom Utilization
+    </DashboardLink>
+  </div>;
+}
+
+function BuildingSummary({ locations, selected, setSelected, unavailable, ...drillScope }) {
   return <section className="campus-map-card campus-map-summary" aria-label="Selected building">
     <h2>Selected Building</h2>
     {selected ? <>
@@ -209,23 +263,11 @@ function BuildingSummary({ locations, selected, setSelected, academicTerm, subje
         {locations.map(location => <option key={location.key} value={location.key}>{location.label}</option>)}
       </select></label> : <p><strong>{selected.label}</strong></p>}
       <dl>
-        <div><dt>Academic Term</dt><dd>{academicTerm ?? "—"}</dd></div>
+        <div><dt>Academic Term</dt><dd>{drillScope.academicTerm ?? "All"}</dd></div>
         <div><dt>Active Sections</dt><dd>{unavailable ? "—" : count.format(selected.sections ?? 0)}</dd></div>
         <div><dt>Unique Courses</dt><dd>{unavailable ? "—" : count.format(selected.courses ?? 0)}</dd></div>
       </dl>
-      <div className="campus-map-actions">
-        <DashboardLink dashboards={dashboards} to="classroom_utilization" className="scheduling-link"
-          disabled={!available} givens={available ? { BUILDING: building, ACADEMIC_TERM: filters.oneOf(academicTerm) } : undefined}>
-          View Classroom Utilization
-        </DashboardLink>
-        <DashboardLink dashboards={dashboards} to="scheduling_overview" className="scheduling-link"
-          disabled={!available} givens={available ? {
-            BUILDING: building, CALENDAR_YEAR: filters.oneOf(term[2]), ACADEMIC_SEASON: filters.oneOf(term[1]),
-            ...(subject ? { SUBJECT: subject } : {}), ...(course ? { COURSE: course } : {}),
-          } : undefined}>
-          View Scheduled Courses
-        </DashboardLink>
-      </div>
+      <BuildingActions location={selected} {...drillScope} />
     </> : <p>No building selected. Select a map bubble or use the Building filter.</p>}
   </section>;
 }
@@ -249,11 +291,10 @@ function UnmappedLocations({ locations, onPick }) {
 
 export default function CampusMap({ dashboard, dashboards = [], givens }) {
   const { ACADEMIC_TERM, SUBJECT, COURSE, BUILDING } = givens;
-  const term = useGiven("ACADEMIC_TERM");
   const building = useGiven("BUILDING");
   const [summaryKey, setSummaryKey] = useState(null);
-  const termFilter = ACADEMIC_TERM || term.spec?.default;
-  const selectedTerms = filters.values(termFilter ?? "");
+  const termFilter = ACADEMIC_TERM ?? "";
+  const selectedTerms = filters.values(termFilter);
   const academicTerm = selectedTerms?.length === 1 ? selectedTerms[0] : undefined;
   const activity = useQuery({ query: "campus_map_activity", givens: { ACADEMIC_TERM: termFilter, SUBJECT, COURSE, BUILDING } });
   const directory = useQuery({ query: "campus_map_building_directory" });
@@ -267,6 +308,7 @@ export default function CampusMap({ dashboard, dashboards = [], givens }) {
     : location.sections > 0);
   const selected = selectedLocations.find(location => location.key === summaryKey) ?? selectedLocations[0];
   const selectedKeys = new Set(selectedLocations.map(location => location.key));
+  const drillScope = { academicTerm, subject: SUBJECT, course: COURSE, dashboards };
 
   function choose(location) {
     const aliases = location.names.length ? location.names : [...location.descriptions].filter(Boolean);
@@ -284,12 +326,12 @@ export default function CampusMap({ dashboard, dashboards = [], givens }) {
     </header>
     <div className="campus-map-controls"><Controls>
       <AcademicTermSelect />
-      <Given name="SUBJECT" /><Given name="COURSE" /><Given name="BUILDING" />
+      <Given name="SUBJECT" /><DependentSelect name="COURSE" parent="SUBJECT" query="dependent_course_options" /><Given name="BUILDING" />
     </Controls></div>
-    <CampusMapView points={mapped} selectedKeys={selectedKeys} onPick={choose}
+    <CampusMapView points={mapped} selectedKeys={selectedKeys} onPick={choose} drillScope={drillScope}
       loading={activity.loading || directory.loading} error={activity.error || directory.error} />
     <BuildingSummary locations={selectedLocations} selected={selected} setSelected={setSummaryKey}
-      academicTerm={academicTerm} subject={SUBJECT} course={COURSE} dashboards={dashboards} unavailable={activity.loading || activity.error} />
+      {...drillScope} unavailable={activity.loading || activity.error} />
     <UnmappedLocations locations={unmapped} onPick={choose} />
   </main>;
 }

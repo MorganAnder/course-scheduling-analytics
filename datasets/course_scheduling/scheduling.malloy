@@ -83,6 +83,8 @@ source: scheduling is duckdb.table('datasets/course_scheduling/data/scheduling_d
 
         course_subject is subject_description
 
+        subject_code is split_part!string(course, '-', 1)
+
         course_identifier is course
 
         #" Unique section identifier across academic terms.
