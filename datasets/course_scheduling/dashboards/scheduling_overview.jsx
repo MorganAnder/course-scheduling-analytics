@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Controls, Given, Select, VegaChart, filters, useGiven, useQuery } from "@malloyyo/dashboard";
 import { GivenMultiSelect, DependentSelect } from "./components/dependent-select.jsx";
-import { DashboardLink, DashboardNavigation } from "./components/dashboard-navigation.jsx";
+import { DashboardLink, DashboardLayout } from "./components/dashboard-navigation.jsx";
 
 const navy = "#041E42";
 const seasonColors = { Fall: navy, Spring: "#517493", Summer: "#C8102E" };
@@ -285,9 +285,8 @@ export default function SchedulingOverview({ dashboard, dashboards = [], givens 
     exact(season, row.academic_season);
   };
 
-  return <main className="scheduling-overview">
+  return <DashboardLayout dashboards={dashboards} current="scheduling_overview" className="scheduling-overview">
     <style>{styles}</style>
-    <DashboardNavigation dashboards={dashboards} current="scheduling_overview" />
     <header>
       <h1>{dashboard.title}</h1>
       <p>Historical Course Offerings and Section Capacity</p>
@@ -346,5 +345,5 @@ export default function SchedulingOverview({ dashboard, dashboards = [], givens 
         <Result result={courses}>{rows => <CourseTable rows={rows} onSubject={chooseSubject} dashboards={dashboards} />}</Result>
       </Card>
     </div>
-  </main>;
+  </DashboardLayout>;
 }

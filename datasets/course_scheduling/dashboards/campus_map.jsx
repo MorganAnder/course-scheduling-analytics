@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Controls, filters, useQuery } from "@malloyyo/dashboard";
 import { DependentSelect, GivenMultiSelect } from "./components/dependent-select.jsx";
-import { DashboardLink, DashboardNavigation } from "./components/dashboard-navigation.jsx";
+import { DashboardLink, DashboardLayout } from "./components/dashboard-navigation.jsx";
 import { AcademicTermSelect } from "./components/academic-term-select.jsx";
 import { campusMapImage } from "./components/campus-map-image.js";
 
@@ -333,9 +333,8 @@ export default function CampusMap({ dashboard, dashboards = [], givens }) {
     setSummaryKey(null);
   }
 
-  return <main className="campus-map">
+  return <DashboardLayout dashboards={dashboards} current="campus_map" className="campus-map">
     <style>{styles}</style>
-    <DashboardNavigation dashboards={dashboards} current="campus_map" />
     <header>
       <h1>{dashboard.title}</h1>
       <p>Explore Course Scheduling Across Campus</p>
@@ -351,5 +350,5 @@ export default function CampusMap({ dashboard, dashboards = [], givens }) {
     <BuildingSummary locations={selectedLocations} selected={selected} setSelected={setSummaryKey}
       {...drillScope} unavailable={activity.loading || activity.error} />
     <UnmappedLocations locations={unmapped} onPick={choose} />
-  </main>;
+  </DashboardLayout>;
 }

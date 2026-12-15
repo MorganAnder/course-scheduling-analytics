@@ -1,6 +1,6 @@
 import React from "react";
 import { Controls, Given, VegaChart, filters, useQuery } from "@malloyyo/dashboard";
-import { DashboardLink, DashboardNavigation } from "./components/dashboard-navigation.jsx";
+import { DashboardLink, DashboardLayout } from "./components/dashboard-navigation.jsx";
 
 const navy = "#041E42";
 const count = new Intl.NumberFormat("en-US");
@@ -170,9 +170,8 @@ export default function Home({ dashboard, dashboards = [], givens }) {
   const utilization = useQuery({ query: "home_utilization_by_term", givens: period });
   const recurring = useQuery({ query: "home_recurring_courses" });
   return (
-    <main className="home">
+    <DashboardLayout dashboards={dashboards} current="home" className="home">
       <style>{styles}</style>
-      <DashboardNavigation dashboards={dashboards} current="home" />
       <header>
         <h1>{dashboard.title}</h1>
         <p>Fall 2016 – Summer 2026</p>
@@ -207,7 +206,7 @@ export default function Home({ dashboard, dashboards = [], givens }) {
           <img src={campusMapPreview} alt="Gonzaga University campus map showing building locations" width={1080} height={512} />
         </Preview>
       </div>
-    </main>
+    </DashboardLayout>
   );
 }
 

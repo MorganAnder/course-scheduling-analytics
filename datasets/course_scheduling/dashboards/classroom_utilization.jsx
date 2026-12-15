@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Controls, VegaChart, filters, useGiven, useQuery } from "@malloyyo/dashboard";
 import { GivenMultiSelect, DependentSelect, SearchableMultiSelect } from "./components/dependent-select.jsx";
-import { DashboardLink, DashboardNavigation } from "./components/dashboard-navigation.jsx";
+import { DashboardLink, DashboardLayout } from "./components/dashboard-navigation.jsx";
 import { AcademicTermSelect } from "./components/academic-term-select.jsx";
 
 const navy = "#041E42";
@@ -351,9 +351,8 @@ export default function ClassroomUtilization({ dashboard, dashboards = [], given
   const selectedTerms = filters.values(snapshot.ACADEMIC_TERM ?? "");
   const academicTerm = selectedTerms?.length === 1 ? selectedTerms[0] : undefined;
 
-  return <main className="classroom-use">
+  return <DashboardLayout dashboards={dashboards} current="classroom_utilization" className="classroom-use">
     <style>{styles}</style>
-    <DashboardNavigation dashboards={dashboards} current="classroom_utilization" />
     <header>
       <h1>{dashboard.title}</h1>
       <p>Classroom Reservations, Availability, and Scheduling Demand</p>
@@ -401,5 +400,5 @@ export default function ClassroomUtilization({ dashboard, dashboards = [], given
         <Result result={rooms}>{rows => <RoomTable rows={rows} dashboards={dashboards} academicTerm={academicTerm} />}</Result>
       </Card>
     </div>
-  </main>;
+  </DashboardLayout>;
 }

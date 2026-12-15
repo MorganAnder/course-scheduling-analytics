@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Controls, filters, useGiven, useQuery } from "@malloyyo/dashboard";
 import { DependentSelect, GivenMultiSelect, SearchableMultiSelect } from "./components/dependent-select.jsx";
-import { DashboardNavigation } from "./components/dashboard-navigation.jsx";
+import { DashboardLayout } from "./components/dashboard-navigation.jsx";
 
 const integer = new Intl.NumberFormat("en-US");
 const decimal = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 });
@@ -325,9 +325,8 @@ export default function SchedulingPatterns({ dashboard, dashboards = [], givens 
   const frequency = useQuery({ query: "patterns_offering_frequency",
     givens: { ...scope, PANEL_COURSES: frequencySelection.filter } });
 
-  return <main className="patterns">
+  return <DashboardLayout dashboards={dashboards} current="scheduling_patterns" className="patterns">
     <style>{styles}</style>
-    <DashboardNavigation dashboards={dashboards} current="scheduling_patterns" />
     <header>
       <h1>{dashboard.title}</h1>
       <p>Historical Course Scheduling Consistency and Recurring Assignments</p>
@@ -404,5 +403,5 @@ export default function SchedulingPatterns({ dashboard, dashboards = [], givens 
         Faculty identifiers are unavailable. These patterns describe course assignments.
       </p>
     </Card>
-  </main>;
+  </DashboardLayout>;
 }
